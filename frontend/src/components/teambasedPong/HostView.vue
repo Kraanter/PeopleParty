@@ -219,52 +219,20 @@ defineExpose({
   </template>
 
   <template v-else-if="viewState == ViewState.MiniGame">
-    <div class="m-6">
-      <div class="flex flex-col items-center justify-center w-full h-full p-4">
-        <!-- Round and Time Info -->
-        <div class="flex justify-between w-full max-w-7xl mb-2">
-          <div class="text-3xl text-white">Round {{ payloadData.current_round }}</div>
-          <div class="text-3xl text-white">Time: {{ formatTime(payloadData.time_left) }}s</div>
-        </div>
+    <div class="flex flex-col w-full h-full p-4">
+      <!-- Round and Time Info — above the field rather than overlaid, so it never covers the ball -->
+      <div class="flex justify-between shrink-0 mb-2">
+        <div class="text-3xl text-white">Round {{ payloadData.current_round }}</div>
+        <div class="text-3xl text-white">Time: {{ formatTime(payloadData.time_left) }}s</div>
+      </div>
 
-        <!-- Game area: teams on sides, canvas in center -->
-        <div class="flex items-stretch w-full max-w-7xl">
-          <!-- Team A (left side) -->
-          <div class="w-40 bg-green-700 bg-opacity-50 rounded-lg p-3 mr-2 flex flex-col">
-            <div class="text-lg text-white font-bold mb-2">Team A</div>
-            <div class="text-white overflow-y-auto flex-1">
-              <div
-                v-for="player in payloadData.team_a_players"
-                :key="player.name"
-                class="text-sm mb-0.5"
-              >
-                {{ player.name }}
-              </div>
-            </div>
-          </div>
-
-          <!-- Game Canvas — aspect-[4/3] matches the 800x600 world so this box's own height is
-               driven by its width (row height with it, not the other way around), giving
-               useGameCanvas's letterboxing a properly-proportioned box to fill edge-to-edge
-               instead of shrinking to whatever short height an all-text flex row would otherwise
-               settle on. -->
-          <div class="bg-black rounded-lg overflow-hidden flex-1 aspect-[4/3]">
-            <TeambasedPongGameView ref="gameViewRef" :host-data="payloadData" />
-          </div>
-
-          <!-- Team B (right side) -->
-          <div class="w-40 bg-red-700 bg-opacity-50 rounded-lg p-3 ml-2 flex flex-col">
-            <div class="text-lg text-white font-bold mb-2">Team B</div>
-            <div class="text-white overflow-y-auto flex-1">
-              <div
-                v-for="player in payloadData.team_b_players"
-                :key="player.name"
-                class="text-sm mb-0.5"
-              >
-                {{ player.name }}
-              </div>
-            </div>
-          </div>
+      <!-- Game area — fills all remaining space; the canvas letterboxes itself into it via
+           useGameCanvas's worldSize, the same way TeambasedPongPrepView does in RoundPrep.
+           No team rosters here: players see their team colour on their phone and on the
+           RoundPrep screen. -->
+      <div class="relative flex-1 min-h-0">
+        <div class="absolute inset-0">
+          <TeambasedPongGameView ref="gameViewRef" :host-data="payloadData" />
         </div>
       </div>
     </div>

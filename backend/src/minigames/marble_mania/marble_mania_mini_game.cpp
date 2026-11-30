@@ -92,8 +92,8 @@ void MarbleMania_MiniGame::process_input(const MiniGamePayloadType *payload, Cli
                 float x = input->x_pos();
                 float y = -input->y_pos(); // invert Y axis for screen coordinates
                 
-                // Move the player's marble in the drop zone
-                map->MovePlayerMarble(from, x, y);
+                // Store the joystick direction; the map applies it as a velocity every update
+                map->SetPlayerInput(from, x, y);
             }
             break;
         }

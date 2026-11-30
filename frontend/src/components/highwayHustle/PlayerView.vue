@@ -133,7 +133,7 @@ defineExpose({
       <div class="mt-12 mb-12 flex flex-col justify-center items-center">
         <div class="text text-2xl">Your score:</div>
         <div class="text text-white text-6xl mt-2 bg-gray-600 p-2 rounded-2xl">
-          {{ Math.round(payloadData.score / 10) < 0 ? 0 : Math.round(payloadData.score / 10) }}
+          {{ Math.max(0, payloadData.score) }}
         </div>
       </div>
       <JoystickComponent

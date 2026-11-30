@@ -34,8 +34,9 @@ public:
     void CreatePlayers(const std::map<int, Client*>& clients);
     void CreatePlayers(const std::map<int, std::unique_ptr<Client>>& clients);
 
-    // Placement: x,y are joystick deltas in [-1..1] (relative motion)
-    void MovePlayerMarble(Client* client, float x, float y);
+    // Placement: x,y is the joystick direction in [-1..1]. It is stored and applied as a velocity
+    // on every Update() until the next input; send (0,0) when the joystick is released.
+    void SetPlayerInput(Client* client, float x, float y);
     void SetPlayerReady(Client* client, bool ready);
     bool AllPlayersReady() const;
 
@@ -68,6 +69,9 @@ private:
     bool everyoneFinished_() const;
 
     Vector2D clampToDropZone_(const Vector2D& p) const;
+    void applyPlacementInput_(float dt);
+    void separateMarbles_();
+    void keepMarblesInBounds_();
 
 private:
     b2World world_;
@@ -81,6 +85,9 @@ private:
 
     std::map<Client*, std::unique_ptr<MarbleManiaMarble>> marbles_;
     std::map<Client*, bool> ready_;
+    // Pre-filled per player in CreatePlayers, so SetPlayerInput (uWS thread) only ever updates an
+    // existing entry and never inserts while Update (timer thread) is iterating it.
+    std::map<Client*, Vector2D> input_;
 
     std::vector<std::unique_ptr<MarbleManiaObstacle>> obstacles_;
 

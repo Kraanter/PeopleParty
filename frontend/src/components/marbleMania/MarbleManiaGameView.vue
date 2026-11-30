@@ -399,6 +399,27 @@ function drawScene() {
 
 // ─── Camera follow — real per-frame dt interpolation ──────────────────────────
 
+// How long the camera keeps following a marble after it finishes before moving on to the next
+// unfinished one, so the finish itself is visible instead of the camera jumping away instantly.
+const FINISH_LINGER_MS = 500
+// performance.now() at which each marble was first seen finished (cleared on placement reset)
+const finishedAt = new Map<string, number>()
+
+function recordFinishTimes(entities: MarbleManiaEntity[]) {
+  const now = performance.now()
+  for (const entity of entities) {
+    if (entity.type === 'marble' && entity.finished && !finishedAt.has(entity.id)) {
+      finishedAt.set(entity.id, now)
+    }
+  }
+}
+
+function isFollowable(marble: MarbleManiaEntity, now: number): boolean {
+  if (!marble.finished) return true
+  const finishedTime = finishedAt.get(marble.id)
+  return finishedTime !== undefined && now - finishedTime < FINISH_LINGER_MS
+}
+
 function computeTargetCameraTop(): number {
   const marbles = getMarbles()
   if (marbles.length === 0) return buffer.current.world_min.y
@@ -409,8 +430,11 @@ function computeTargetCameraTop(): number {
   // position of whoever was in the lead when they finished. Filtering first fixes this for
   // any array order, not just index 0. When EVERYONE has finished (the ~2s tail at the end of
   // every race, once game_phase hits 2), fall back to the full set — deliberately without the
-  // finished guard, since filtering already decided the candidate set.
-  const active = marbles.filter((m) => !m.finished)
+  // finished guard, since filtering already decided the candidate set. A marble that finished
+  // less than FINISH_LINGER_MS ago still counts as active: it's the lowest one (it just crossed
+  // the line), so the camera holds on it for that long before easing to the next marble.
+  const now = performance.now()
+  const active = marbles.filter((m) => isFollowable(m, now))
   const candidates = active.length > 0 ? active : marbles
   const lowestMarble = candidates.reduce((lowest, marble) =>
     marble.pos.y > lowest.pos.y ? marble : lowest
@@ -528,6 +552,7 @@ function mergeAndPush(newData: MarbleManiaData) {
   buffer.push(merged)
 
   if (merged.game_phase === 1 || merged.game_phase === 2) {
+    recordFinishTimes(merged.entities)
     recordMarbleSamples()
     if (smoothedCameraY === 0) smoothedCameraY = cameraOffset.y
     if (!isAnimating) {
@@ -545,6 +570,7 @@ function mergeAndPush(newData: MarbleManiaData) {
     // Placement reset — clear buffered marble samples too, or a marble re-placed far from
     // where it last was mid-race would interpolate a glide there instead of appearing instantly.
     marbleSamples.clear()
+    finishedAt.clear()
   }
 }
 

@@ -44,7 +44,8 @@ export function parseBusinessBailoutHostPayload(payload: MiniGamePayloadType) {
   return {
     value,
     time,
-    bailed_players
+    bailed_players,
+    speedMultiplier: bbhp.speedMultiplier()
   }
 }
 

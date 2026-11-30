@@ -8,16 +8,23 @@ const hostViewRef = ref<InstanceType<typeof HostView>>()
 let time = 0
 let value = 100
 let bailed: BailedPlayer[] = []
+let speedMultiplier = 1
 let tickTimer: ReturnType<typeof setInterval> | null = null
 
 function push() {
-  hostViewRef.value?.__devUpdateHost?.(value, time, bailed)
+  hostViewRef.value?.__devUpdateHost?.(value, time, bailed, speedMultiplier)
+}
+
+function toggleSpeed() {
+  speedMultiplier = speedMultiplier === 1 ? 4 : 1
+  push()
 }
 
 function start() {
   time = 0
   value = 100
   bailed = []
+  speedMultiplier = 1
   push()
   tickTimer = setInterval(() => {
     time += 200
@@ -53,6 +60,7 @@ function showResults() {
       <button class="px-3 py-1 bg-orange-600 rounded" @click="bailPlayer('Player 2')">
         Bail Player 2
       </button>
+      <button class="px-3 py-1 bg-teal-600 rounded" @click="toggleSpeed">Toggle x4 speed</button>
       <button class="px-3 py-1 bg-purple-600 rounded" @click="showResults">Show Results</button>
     </div>
     <div id="harness-mount" class="flex-1 border border-gray-700 relative">

@@ -114,6 +114,11 @@ const move = ({ x, y }: any) => {
   sendPlayerAction('marbleMania', x, y)
 }
 
+// The backend keeps applying the last direction until told otherwise, so stop on release
+const stop = () => {
+  sendPlayerAction('marbleMania', 0, 0)
+}
+
 // Calculate marble progress as percentage (0-100) from start to finish
 const getMarbleProgress = () => {
   if (!payloadData.value.finish_line_y) return 0
@@ -204,6 +209,7 @@ defineExpose({
             stick-color="blue"
             :throttle="50"
             @move="move"
+            @stop="stop"
           />
 
           <!-- Lock in button -->

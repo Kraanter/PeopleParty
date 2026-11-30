@@ -8,6 +8,7 @@ table BusinessBailoutHostPayload {
     value: int;
     time: uint;
     bailed_players: [PlayerBailout];
+    speed_multiplier: ubyte = 1;
 }
 
 root_type BusinessBailoutHostPayload;

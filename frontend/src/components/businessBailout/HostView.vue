@@ -44,6 +44,8 @@ defineProps<{
 
 const points = shallowRef<PointData[]>([])
 const bailedPlayers = shallowRef<BailedPlayer[]>([])
+// > 1 once every player has bailed and the backend plays out the rest of the graph faster
+const speedMultiplier = ref(1)
 
 const value = computed(() => points.value[points.value.length - 1]?.y ?? 0)
 
@@ -72,12 +74,14 @@ function update(payload: MiniGamePayloadType) {
       const {
         value: newValue,
         bailed_players,
-        time: newTime
+        time: newTime,
+        speedMultiplier: newSpeedMultiplier
       } = parseBusinessBailoutHostPayload(payload)
 
       if (bailedPlayers.value.length != bailed_players.length) {
         bailedPlayers.value = bailed_players
       }
+      speedMultiplier.value = newSpeedMultiplier
 
       points.value = [...points.value, createPointData(newValue, newTime)]
       break
@@ -99,11 +103,17 @@ defineExpose({
   update,
   ...(import.meta.env.DEV
     ? {
-        __devUpdateHost: (newValue: number, newTime: number, newBailed: BailedPlayer[]) => {
+        __devUpdateHost: (
+          newValue: number,
+          newTime: number,
+          newBailed: BailedPlayer[],
+          newSpeedMultiplier = 1
+        ) => {
           viewState.value = ViewState.MiniGame
           if (bailedPlayers.value.length != newBailed.length) {
             bailedPlayers.value = newBailed
           }
+          speedMultiplier.value = newSpeedMultiplier
           points.value = [...points.value, createPointData(newValue, newTime)]
         },
         __devUpdateResults: (submittedPlayers: BailedPlayer[]) => {
@@ -121,19 +131,29 @@ defineExpose({
     </div>
   </template>
   <template v-else-if="viewState === ViewState.MiniGame">
-    <div class="absolute h-full w-full">
-      <BusinessBailoutGameView :host-data="hostData" />
-    </div>
-    <div class="flex ml-4 mt-4 w-full justify-start items-start">
-      <div class="z-20 justify-start items-start">
-        <span class="text text-[2vw] text-white"
-          >Sell when the price is the highest!<br />
-          But whatch out for the big crash.</span
-        >
+    <!-- container-type: size makes this game area the reference for MoneyCounter's cqw/cqh
+         font size, so the counter scales with it and stays inside it on short screens -->
+    <div class="relative h-full w-full overflow-hidden [container-type:size]">
+      <div class="absolute inset-0">
+        <BusinessBailoutGameView :host-data="hostData" />
       </div>
-    </div>
-    <div class="flex w-full justify-center items-center mt" style="margin-top: -6rem">
-      <MoneyCounter :value />
+      <div class="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col p-4">
+        <div class="flex items-start justify-between gap-4">
+          <span class="text text-[2vw] text-white"
+            >Sell when the price is the highest!<br />
+            But whatch out for the big crash.</span
+          >
+          <span
+            v-if="speedMultiplier > 1"
+            class="whitespace-nowrap rounded-xl bg-black/60 px-3 py-1 text-[2vw] font-extrabold text-yellow-400"
+          >
+            ⏩ x{{ speedMultiplier }} speed
+          </span>
+        </div>
+        <div class="flex justify-center">
+          <MoneyCounter :value />
+        </div>
+      </div>
     </div>
   </template>
   <template v-if="viewState === ViewState.Results">

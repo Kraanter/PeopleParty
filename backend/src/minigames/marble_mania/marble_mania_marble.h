@@ -18,6 +18,9 @@ public:
     // Placement-only helper
     void Teleport(const Vector2D& position);
     void EnableGravity(bool enable);
+    // Keeps the marble's centre within [minX, maxX] (physics coords). If it was outside, it is
+    // moved back onto the boundary and its outward x-velocity is bounced back by restitution.
+    void ClampX(float minX, float maxX, float restitution);
 
     // Accessors
     Vector2D GetPosition() const;  // Returns physics coordinates
