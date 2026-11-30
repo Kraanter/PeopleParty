@@ -32,11 +32,11 @@ const handleChange = (value: boolean) => {
   }
 }
 
-const handleNumberChange = (value: number) => {
-  sendNewNumberOfRounds(value)
+const handleNumberChange = (value: number | null) => {
+  sendNewNumberOfRounds(value ?? 0)
 }
 
-const nameToFirstLetterCapital = (name: string) => {
+const nameToFirstLetterCapital = (name: string): string => {
   if (!name.includes('_')) return name
 
   name = name
@@ -100,6 +100,12 @@ const sendNewNumberOfRounds = (newNumber: number) => {
   websocketStore.sendMessage(
     buildMessage(builder, message, MessageType.PartyPrep, Payload.PartyPrepPayloadType)
   )
+}
+
+const playerBoundsLabel = (name: string) => {
+  const bounds = minigamePlayerBoundExceptions.find((mg) => mg.name === name)
+  if (!bounds) return ''
+  return bounds.min + (bounds.max > 0 ? ' - ' + bounds.max : '+')
 }
 
 const formatTooltip = (value: number) => {
@@ -228,18 +234,7 @@ const updateVolume = (value: number) => {
                     >
                       <img :src="`./assets/person.svg`" class="h-4 w-4" />
                       <span class="text-sm font-bold text-black">
-                        {{
-                          minigamePlayerBoundExceptions.find((mg) => mg.name === miniGame.name)
-                            ?.min +
-                          (minigamePlayerBoundExceptions.find((mg) => mg.name === miniGame.name)
-                            ?.max &&
-                          minigamePlayerBoundExceptions.find((mg) => mg.name === miniGame.name)
-                            ?.max > 0
-                            ? ' - ' +
-                              minigamePlayerBoundExceptions.find((mg) => mg.name === miniGame.name)
-                                ?.max
-                            : '+')
-                        }}
+                        {{ playerBoundsLabel(miniGame.name) }}
                       </span>
                     </div>
                   </div>

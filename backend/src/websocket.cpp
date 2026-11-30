@@ -120,7 +120,7 @@ void WebSocket::init() {
                },
            .close =
                [](auto *ws, int /*code*/, std::string_view /*message*/) {
-                 ws->getUserData()->client->ws == nullptr;
+                 ws->getUserData()->client->ws = nullptr;
                  client_repository.RemoveClient(ws->getUserData()->client->client_id);
                }})
       .ws<SocketData>(

@@ -9,29 +9,34 @@ import type {
 } from './HighwayHustleModels'
 import { HighwayHustlePlayerPayload } from '@/flatbuffers/highway-hustle-player-payload'
 import { HighwayHustleResultPayload } from '@/flatbuffers/highway-hustle-result-payload'
+import { readPayload } from '@/util/readPayload'
 
 export function parseHighwayHustleHostPayload(data: MiniGamePayloadType): HighwayHustleData {
-  const payload: HighwayHustleHostPayload = data.gamestatepayload(new HighwayHustleHostPayload())
+  const payload = readPayload(data, HighwayHustleHostPayload)
 
   const players: HighwayHustleEntity[] = []
   for (let i = 0; i < payload.entitiesLength(); i++) {
+    const entity = payload.entities(i)
+    if (!entity) continue
     players.push({
-      id: decodeURI(payload.entities(i).id()),
-      x: payload.entities(i).xPos(),
-      y: payload.entities(i).yPos(),
-      carType: payload.entities(i).carType(),
-      isDead: payload.entities(i).isDead()
+      id: decodeURI(entity.id() || ''),
+      x: entity.xPos(),
+      y: entity.yPos(),
+      carType: entity.carType(),
+      isDead: entity.isDead()
     })
   }
 
   const obstacles: HighwayHustleEntity[] = []
   for (let i = 0; i < payload.obstaclesLength(); i++) {
+    const obstacle = payload.obstacles(i)
+    if (!obstacle) continue
     obstacles.push({
-      id: payload.obstacles(i).id(),
-      x: payload.obstacles(i).xPos(),
-      y: payload.obstacles(i).yPos(),
-      carType: payload.obstacles(i).carType(),
-      isDead: payload.obstacles(i).isDead()
+      id: obstacle.id() || '',
+      x: obstacle.xPos(),
+      y: obstacle.yPos(),
+      carType: obstacle.carType(),
+      isDead: obstacle.isDead()
     })
   }
 
@@ -45,9 +50,7 @@ export function parseHighwayHustleHostPayload(data: MiniGamePayloadType): Highwa
 export function parseHighwayHustlePlayerPayload(
   data: MiniGamePayloadType
 ): HighwayHustlePlayerData {
-  const payload: HighwayHustlePlayerPayload = data.gamestatepayload(
-    new HighwayHustlePlayerPayload()
-  )
+  const payload = readPayload(data, HighwayHustlePlayerPayload)
 
   return {
     score: Number(payload.score()),
@@ -57,16 +60,16 @@ export function parseHighwayHustlePlayerPayload(
 }
 
 export function parseHighwayHustleResultPayload(data: MiniGamePayloadType): HighwayHustleResult {
-  const payload: HighwayHustleResultPayload = data.gamestatepayload(
-    new HighwayHustleResultPayload()
-  )
+  const payload = readPayload(data, HighwayHustleResultPayload)
 
   const results: HighwayHustleResultPair[] = []
   for (let i = 0; i < payload.resultsLength(); i++) {
+    const result = payload.results(i)
+    if (!result) continue
     results.push({
-      name: decodeURI(payload.results(i).name()),
-      score: Number(payload.results(i).score()),
-      placement: Number(payload.results(i).placement())
+      name: decodeURI(result.name() || ''),
+      score: Number(result.score()),
+      placement: Number(result.placement())
     })
   }
 

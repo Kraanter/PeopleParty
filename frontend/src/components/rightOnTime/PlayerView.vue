@@ -17,6 +17,8 @@ import { buildMessage } from '@/util/flatbufferMessageBuilder'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { parseRightOnTimePayload, parseRightOnTimeResults } from './RightOnTimeProcessor'
 import { NScrollbar, NCard } from 'naive-ui'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
@@ -97,9 +99,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -108,7 +108,6 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 const sendPlayerAction = () => {
@@ -153,7 +152,7 @@ function onTap() {
 
 defineExpose({
   update
-})
+} satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState == ViewState.Introduction">

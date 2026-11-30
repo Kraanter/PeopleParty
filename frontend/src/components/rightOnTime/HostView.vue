@@ -19,6 +19,8 @@ import {
   parseRightOnTimeRoundResults
 } from './RightOnTimeProcessor'
 import FlipClock from './components/FlipClock.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const props = defineProps<{
   width: number
@@ -84,9 +86,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -95,12 +95,11 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 defineExpose({
   update
-})
+} satisfies MinigameView)
 </script>
 <template>
   <div class="h-full">

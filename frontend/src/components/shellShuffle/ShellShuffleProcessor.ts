@@ -15,9 +15,10 @@ import type {
   ShellShuffleRoundResult
 } from './ShellShuffleModels'
 import { ShellShufflePhase } from './ShellShuffleModels'
+import { readPayload } from '@/util/readPayload'
 
 export function parseShellShuffleHostPayload(data: MiniGamePayloadType): ShellShuffleHostData {
-  const payload: ShellShuffleHostPayload = data.gamestatepayload(new ShellShuffleHostPayload())
+  const payload = readPayload(data, ShellShuffleHostPayload)
 
   const cups = []
   for (let i = 0; i < payload.cupsLength(); i++) {
@@ -39,7 +40,7 @@ export function parseShellShuffleHostPayload(data: MiniGamePayloadType): ShellSh
 }
 
 export function parseShellShufflePlayerPayload(data: MiniGamePayloadType): ShellShufflePlayerData {
-  const payload: ShellShufflePlayerPayload = data.gamestatepayload(new ShellShufflePlayerPayload())
+  const payload = readPayload(data, ShellShufflePlayerPayload)
 
   return {
     phase: payload.phase(),
@@ -53,9 +54,7 @@ export function parseShellShufflePlayerPayload(data: MiniGamePayloadType): Shell
 }
 
 export function parseShellShuffleRoundResult(data: MiniGamePayloadType): ShellShuffleRoundResult {
-  const payload: ShellShuffleRoundResultPayload = data.gamestatepayload(
-    new ShellShuffleRoundResultPayload()
-  )
+  const payload = readPayload(data, ShellShuffleRoundResultPayload)
 
   const player_results = []
   for (let i = 0; i < payload.playerResultsLength(); i++) {
@@ -81,7 +80,7 @@ export function parseShellShuffleRoundResult(data: MiniGamePayloadType): ShellSh
 }
 
 export function parseShellShuffleResult(data: MiniGamePayloadType): ShellShuffleResult {
-  const payload: ShellShuffleResultPayload = data.gamestatepayload(new ShellShuffleResultPayload())
+  const payload = readPayload(data, ShellShuffleResultPayload)
 
   const results = []
   for (let i = 0; i < payload.resultsLength(); i++) {

@@ -8,6 +8,8 @@ import Introduction from '@/components/introduction/Introduction.vue'
 import { parseRpsBracketHostPayload } from './RpsBracketProcessor'
 import type { RpsBracketMatch } from './RpsBracketModels'
 import RpsBracketGameView from './RpsBracketGameView.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 defineProps<{
   width: number
@@ -35,9 +37,7 @@ function update(payload: MiniGamePayloadType) {
   switch (payload.gamestatetype()) {
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = payload.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(payload, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -56,7 +56,7 @@ function update(payload: MiniGamePayloadType) {
   }
 }
 
-defineExpose({ update })
+defineExpose({ update } satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState == ViewState.Introduction">

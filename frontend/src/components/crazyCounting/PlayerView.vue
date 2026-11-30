@@ -20,6 +20,8 @@ import PartyButton from '../PartyButton.vue'
 import PeoplePartyLogo from '../PeoplePartyLogo.vue'
 import type { IntroductionData } from '../introduction/Introduction.vue'
 import TimeComponent from '../TimeComponent.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 defineProps<{
   width: number
@@ -65,9 +67,7 @@ const update = (data: MiniGamePayloadType) => {
   switch (data.gamestatetype()) {
     case GameStateType.CrazyCountingPlayerUpdate: {
       viewState.value = ViewState.MiniGame
-      const newData: CrazyCountingPlayerUpdatePayload = data.gamestatepayload(
-        new CrazyCountingPlayerUpdatePayload()
-      )
+      const newData = readPayload(data, CrazyCountingPlayerUpdatePayload)
       latestData.value = {
         int: newData.newInt(),
         timeLeft: Number(newData.timeLeft()),
@@ -77,9 +77,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const newData: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const newData = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: newData.name() || '',
         description: newData.instruction() || '',
@@ -89,9 +87,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.CrazyCountingResult: {
       viewState.value = ViewState.Results
-      const newData: CrazyCountingResultPayload = data.gamestatepayload(
-        new CrazyCountingResultPayload()
-      )
+      const newData = readPayload(data, CrazyCountingResultPayload)
       result.value = newData.correctAnswer()
       break
     }
@@ -100,7 +96,7 @@ const update = (data: MiniGamePayloadType) => {
 
 defineExpose({
   update
-})
+} satisfies MinigameView)
 
 const sendPlayerAction = (action: Input) => {
   let builder = new flatbuffers.Builder()

@@ -507,14 +507,24 @@ After implementing the minigame, wire it:
 
 **2. Add to `Game::add_minigames()` in `game.cpp`:**
 ```cpp
-if (party->settings->IsMiniGameEnabled("{gameNameCamelCase}"))
+if (party->settings->IsMiniGameEnabled("{game_name}"))
 {
     temp_minigames.push_back(new {GameName}_MiniGame(this));
 }
 ```
 
-The `camelCase` key must match `get_camel_case_name()` and must match the frontend component
-folder name.
+The `IsMiniGameEnabled` key is the **snake_case folder name** (`"{game_name}"`, e.g.
+`"shell_shuffle"`), **not** the camelCase name: `party_settings.cpp` builds the host's settings
+toggles by listing `backend/src/minigames/` at runtime, and an unknown key returns false — so a
+camelCase key compiles fine but the game silently never queues. `get_camel_case_name()` is a
+separate coupling: it must equal `camelCase({game_name})` and the frontend component folder name.
+Build every payload's minigame string with `builder.CreateString(get_camel_case_name())`, never a
+hardcoded copy.
+
+Run `npm run check:minigames` at the repo root (also runs in CI) — it verifies the camel name,
+frontend folder + both views, the `game.cpp` key and the `game.h` include for every minigame
+folder. If the game's player limits aren't the default (min 1, max unlimited), also add a matching
+entry to `frontend/src/components/partyManagment/minigamePlayerBounds.ts`, keyed by `{game_name}`.
 
 ### Step 11 — Verify
 
@@ -558,5 +568,7 @@ After implementation:
   which handles this
 - **Not skipping host in player population** — host is a Client too; always check
   `client->party->host == client`
-- **`get_camel_case_name()` mismatch** — must exactly match frontend folder name and
-  `add_minigames()` key
+- **`get_camel_case_name()` mismatch** — must equal `camelCase({game_name})` and exactly match the
+  frontend folder name (`npm run check:minigames` catches it)
+- **camelCase `IsMiniGameEnabled` key** — the key is the snake_case folder name; a camelCase key
+  silently never queues the game

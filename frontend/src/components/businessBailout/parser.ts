@@ -3,11 +3,10 @@ import { BusinessBailoutPlayerPayload } from '@/flatbuffers/business-bailout-pla
 import { BusinessBailoutResultPayload } from '@/flatbuffers/business-bailout-result-payload'
 import type { MiniGamePayloadType } from '@/flatbuffers/mini-game-payload-type'
 import type { PointData } from 'pixi.js'
+import { readPayload } from '@/util/readPayload'
 
 export function parseBusinessBailoutPlayerPayload(payload: MiniGamePayloadType) {
-  const bbpp: BusinessBailoutPlayerPayload = payload.gamestatepayload(
-    new BusinessBailoutPlayerPayload()
-  )
+  const bbpp = readPayload(payload, BusinessBailoutPlayerPayload)
   const value = bbpp.value()
   const locked = bbpp.locked()
 
@@ -29,9 +28,7 @@ export interface BusinessBailoutHostData {
 }
 
 export function parseBusinessBailoutHostPayload(payload: MiniGamePayloadType) {
-  const bbhp: BusinessBailoutHostPayload = payload.gamestatepayload(
-    new BusinessBailoutHostPayload()
-  )
+  const bbhp = readPayload(payload, BusinessBailoutHostPayload)
   const value = bbhp.value()
   const time = bbhp.time()
   const bailed_players: BailedPlayer[] = []
@@ -52,9 +49,7 @@ export function parseBusinessBailoutHostPayload(payload: MiniGamePayloadType) {
 }
 
 export function parseBusinessBailoutResultPayload(payload: MiniGamePayloadType) {
-  const bbhp: BusinessBailoutResultPayload = payload.gamestatepayload(
-    new BusinessBailoutResultPayload()
-  )
+  const bbhp = readPayload(payload, BusinessBailoutResultPayload)
 
   const newSubmittedPlayers: BailedPlayer[] = []
   for (let i = 0; i < bbhp.resultsLength(); i++) {

@@ -11,9 +11,10 @@ import { UnscrambledHostPayload } from '@/flatbuffers/unscrambled-host-payload'
 import { UnscrambledPlayerPayload } from '@/flatbuffers/unscrambled-player-payload'
 import { UnscrambledRoundResultPayload } from '@/flatbuffers/unscrambled-round-result-payload'
 import { UnscrambledResultPayload } from '@/flatbuffers/unscrambled-result-payload'
+import { readPayload } from '@/util/readPayload'
 
 export function parseUnscrambledHostPayload(data: MiniGamePayloadType): UnscrambledHostData {
-  const payload: UnscrambledHostPayload = data.gamestatepayload(new UnscrambledHostPayload())
+  const payload = readPayload(data, UnscrambledHostPayload)
 
   return {
     time: Number(payload.time()),
@@ -23,7 +24,7 @@ export function parseUnscrambledHostPayload(data: MiniGamePayloadType): Unscramb
 }
 
 export function parseUnscrambledPlayerPayload(data: MiniGamePayloadType): UnscrambledPlayerData {
-  const payload: UnscrambledPlayerPayload = data.gamestatepayload(new UnscrambledPlayerPayload())
+  const payload = readPayload(data, UnscrambledPlayerPayload)
   const words: string[] = []
 
   for (let i = 0; i < payload.wordsLength(); i++) {
@@ -45,16 +46,15 @@ export function parseUnscrambledRoundResults(
   data: MiniGamePayloadType,
   clientName: string = ''
 ): UnscrambledRoundResults {
-  const miniGameResultPayload: UnscrambledRoundResultPayload = data.gamestatepayload(
-    new UnscrambledRoundResultPayload()
-  )
+  const miniGameResultPayload = readPayload(data, UnscrambledRoundResultPayload)
 
   const results: UnscrambledRoundResultPair[] = []
   for (let i = 0; i < miniGameResultPayload.resultsLength(); i++) {
     const result = miniGameResultPayload.results(i)
+    if (!result) continue
     if (clientName == '' || result.name() == clientName) {
       results.push({
-        name: decodeURI(result.name()) || '',
+        name: decodeURI(result.name() || ''),
         submitted: result.submitted(),
         guess: result.guess(),
         time_taken: Number(result.timeTaken())
@@ -70,16 +70,15 @@ export function parseUnscrambledRoundResults(
 }
 
 export function parseUnscrambledResults(data: MiniGamePayloadType): UnscrambledResults {
-  const miniGameResultPayload: UnscrambledResultPayload = data.gamestatepayload(
-    new UnscrambledResultPayload()
-  )
+  const miniGameResultPayload = readPayload(data, UnscrambledResultPayload)
 
   const results: UnscrambledResultPair[] = []
   for (let i = 0; i < miniGameResultPayload.minigameResultsLength(); i++) {
     const result = miniGameResultPayload.minigameResults(i)
+    if (!result) continue
 
     results.push({
-      name: decodeURI(result.name()) || '',
+      name: decodeURI(result.name() || ''),
       correct: result.correct(),
       time_taken: Number(result.timeTaken()),
       placement: result.placement()

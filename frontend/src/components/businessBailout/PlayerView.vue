@@ -15,6 +15,8 @@ import { parseBusinessBailoutPlayerPayload } from './parser'
 import { ref } from 'vue'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import MoneyCounter from './components/MoneyCounter.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 enum ViewState {
   None,
@@ -43,9 +45,7 @@ function update(payload: MiniGamePayloadType) {
   switch (payload.gamestatetype()) {
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = payload.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(payload, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -89,7 +89,7 @@ function click() {
   )
 }
 
-defineExpose({ update })
+defineExpose({ update } satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState == ViewState.Introduction">

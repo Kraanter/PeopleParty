@@ -16,9 +16,10 @@ import { TeambasedPongPlayerPayload } from '@/flatbuffers/teambased-pong-player-
 import { TeambasedPongRoundResultPayload } from '@/flatbuffers/teambased-pong-round-result-payload'
 import { TeambasedPongResultPayload } from '@/flatbuffers/teambased-pong-result-payload'
 import { TeambasedPongRoundPrepPayload } from '@/flatbuffers/teambased-pong-round-prep-payload'
+import { readPayload } from '@/util/readPayload'
 
 export function parseTeambasedPongHostPayload(data: MiniGamePayloadType): TeambasedPongHostData {
-  const payload: TeambasedPongHostPayload = data.gamestatepayload(new TeambasedPongHostPayload())
+  const payload = readPayload(data, TeambasedPongHostPayload)
 
   const team_a_players: TeamPlayer[] = []
   for (let i = 0; i < payload.teamAPlayersLength(); i++) {
@@ -63,9 +64,7 @@ export function parseTeambasedPongHostPayload(data: MiniGamePayloadType): Teamba
 export function parseTeambasedPongPlayerPayload(
   data: MiniGamePayloadType
 ): TeambasedPongPlayerData {
-  const payload: TeambasedPongPlayerPayload = data.gamestatepayload(
-    new TeambasedPongPlayerPayload()
-  )
+  const payload = readPayload(data, TeambasedPongPlayerPayload)
 
   return {
     current_round: payload.currentRound(),
@@ -76,9 +75,7 @@ export function parseTeambasedPongPlayerPayload(
 }
 
 export function parseTeambasedPongRoundResult(data: MiniGamePayloadType): TeambasedPongRoundResult {
-  const payload: TeambasedPongRoundResultPayload = data.gamestatepayload(
-    new TeambasedPongRoundResultPayload()
-  )
+  const payload = readPayload(data, TeambasedPongRoundResultPayload)
 
   const next_team_a_players: NextTeamPlayer[] = []
   for (let i = 0; i < payload.nextTeamAPlayersLength(); i++) {
@@ -111,16 +108,14 @@ export function parseTeambasedPongRoundResult(data: MiniGamePayloadType): Teamba
 }
 
 export function parseTeambasedPongResult(data: MiniGamePayloadType): TeambasedPongResult {
-  const payload: TeambasedPongResultPayload = data.gamestatepayload(
-    new TeambasedPongResultPayload()
-  )
+  const payload = readPayload(data, TeambasedPongResultPayload)
 
   const results: TeambasedPongResultPair[] = []
   for (let i = 0; i < payload.resultsLength(); i++) {
     const result = payload.results(i)
     if (result) {
       results.push({
-        name: decodeURI(result.name()) || '',
+        name: decodeURI(result.name() || ''),
         placement: result.placement(),
         rounds_won: result.roundsWon()
       })
@@ -135,9 +130,7 @@ export function parseTeambasedPongResult(data: MiniGamePayloadType): TeambasedPo
 export function parseTeambasedPongRoundPrepPayload(
   data: MiniGamePayloadType
 ): TeambasedPongRoundPrepData {
-  const payload: TeambasedPongRoundPrepPayload = data.gamestatepayload(
-    new TeambasedPongRoundPrepPayload()
-  )
+  const payload = readPayload(data, TeambasedPongRoundPrepPayload)
 
   const team_a_players: RoundPrepPlayer[] = []
   for (let i = 0; i < payload.teamAPlayersLength(); i++) {

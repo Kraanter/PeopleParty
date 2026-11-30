@@ -1,9 +1,19 @@
 <script lang="ts" setup>
 import { MiniGamePayloadType } from '@/flatbuffers/messageClass'
-import { defineAsyncComponent, ref, watch, defineProps, onMounted, shallowRef, toRefs } from 'vue'
+import {
+  defineAsyncComponent,
+  ref,
+  watch,
+  defineProps,
+  onMounted,
+  onBeforeUnmount,
+  shallowRef,
+  toRefs
+} from 'vue'
 import { debounce } from '@/util/funcs'
 import PeoplePartyHeader from './PeoplePartyHeader.vue'
 import { useWebSocketStore } from '@/stores/confettiStore'
+import type { MinigameView } from './MinigameView'
 
 const websocketStore = useWebSocketStore()
 
@@ -26,28 +36,36 @@ const getComponent = (name: string) => {
 }
 
 const gameViewComp = shallowRef(getComponent(gameName.value))
-const gameViewRef = ref()
+// LoadingView (no expose) mounts in the same slot, so update may be missing at runtime
+const gameViewRef = ref<Partial<MinigameView> | null>(null)
 
 const height = ref(0)
 const width = ref(0)
 
-onMounted(() => {
-  const container = document.getElementById('container') as HTMLDivElement
+const containerRef = ref<HTMLDivElement | null>(null)
+let resizeObserver: ResizeObserver | null = null
 
-  const resizeObserver = new ResizeObserver((entries) => {
+onMounted(() => {
+  const container = containerRef.value
+  if (!container) return
+
+  resizeObserver = new ResizeObserver((entries) => {
     const { width: wid, height: hei } = entries[0].contentRect
     height.value = hei
     width.value = wid
-
-    // Scroll the app into view
-    container.scrollIntoView({ behavior: 'smooth' })
   })
-
   resizeObserver.observe(container)
 
-  return () => {
-    resizeObserver.disconnect()
-  }
+  // Scroll the app into view once per mount — not on every resize, which would re-scroll each
+  // time a mobile toolbar or on-screen keyboard changes the viewport
+  container.scrollIntoView({ behavior: 'smooth' })
+})
+
+// GameManager is v-if-mounted once per round, so the observer must be disconnected here —
+// a cleanup function returned from onMounted is ignored by Vue
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
+  resizeObserver = null
 })
 
 watch(data, (data: MiniGamePayloadType) => {
@@ -57,7 +75,7 @@ watch(data, (data: MiniGamePayloadType) => {
       gameName.value = data.minigame() || ''
     }
 
-    if (gameViewRef.value?.update) gameViewRef.value?.update(data)
+    gameViewRef.value?.update?.(data)
   }
 })
 
@@ -73,7 +91,7 @@ watch(
     <PeoplePartyHeader v-if="isHost" />
 
     <div
-      id="container"
+      ref="containerRef"
       class="backdrop-blur-xl bg-opacity-50 shadow-lg rounded-xl w-full h-[97dvh] overflow-hidden"
     >
       <div

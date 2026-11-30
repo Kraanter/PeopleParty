@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, watch, watchEffect } from 'vue'
+import { computed, onMounted, onUnmounted, watch, watchEffect } from 'vue'
 import { NCard, NInput, NButton, NH1, NCollapseTransition } from 'naive-ui'
 import { ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -32,13 +32,15 @@ const joined = ref(false)
 
 const route = useRoute()
 
+let unsubscribe: (() => void) | undefined
+
 onMounted(() => {
   onChange(0, (route.query.code as string) ?? '')
   if (codeString.value.length === partyCodeLength) {
     nameInput.value?.focus()
   }
 
-  const unsubscribe = websocketStore.subscribe((success: boolean) => {
+  unsubscribe = websocketStore.subscribe((success: boolean) => {
     if (success) {
       partyCode.value = codeString.value
       joinPromise.value = undefined
@@ -49,10 +51,10 @@ onMounted(() => {
       error.value = 'Failed to join party. Please check the code or try a different name.'
     }
   })
-
-  // Unsubscribe when component is unmounted
-  return unsubscribe
 })
+
+// A cleanup function returned from onMounted is ignored by Vue, so unsubscribe explicitly
+onUnmounted(() => unsubscribe?.())
 
 const getCodeString = () => code.value?.join('') ?? ''
 

@@ -1,4 +1,4 @@
-name: Frontend checks
+name: PR checks
 
 on:
   pull_request:
@@ -43,3 +43,21 @@ jobs:
       - name: Format check
         working-directory: frontend
         run: npm run format:check
+
+  minigame-names:
+    # Backend get_camel_case_name() ↔ frontend component folder, game.cpp registration keys and
+    # game.h includes — a mismatch otherwise fails silently at runtime
+    name: Minigame name coupling
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Keep in sync with frontend/Dockerfile's `FROM node:20.11.1-alpine`
+          node-version: '20.11.1'
+
+      - name: Check minigame names
+        run: npm run check:minigames

@@ -11,6 +11,8 @@ import type { MarbleManiaData, MarbleManiaResult } from './MarbleManiaModels'
 import { parseMarbleManiaHostPayload, parseMarbleManiaResultPayload } from './MarbleManiaProcessor'
 import MarbleManiaGameView from './MarbleManiaGameView.vue'
 import MarbleManiaResultsView from './MarbleManiaResultsView.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 defineProps<{ width: number; height: number }>()
 
@@ -73,9 +75,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -89,7 +89,6 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 defineExpose({
@@ -108,7 +107,7 @@ defineExpose({
         __devMarblePos: (id: string) => gameViewRef.value?.__devMarblePos?.(id)
       }
     : {})
-})
+} satisfies MinigameView)
 </script>
 
 <template>

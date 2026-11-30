@@ -68,8 +68,10 @@
   </div>
 </template>
 
-<script>
-export default {
+<script lang="ts">
+import { defineComponent } from 'vue'
+
+export default defineComponent({
   name: 'flip-clock',
   props: {
     innerColor: {
@@ -110,7 +112,7 @@ export default {
           currentFormat: `0${currentDigit}`,
           ifTens:
             index === 1
-              ? parseInt(currentDigit / 10) !== parseInt(nextDigit / 10)
+              ? Math.trunc(currentDigit / 10) !== Math.trunc(nextDigit / 10)
               : this.number % 10 === 0
         }
       })
@@ -120,7 +122,7 @@ export default {
     }
   },
   methods: {
-    flip(newVal, index = 1) {
+    flip(newVal: number, index = 1) {
       const clock = this.realClock[index]
 
       if (clock.degree < 180) {
@@ -154,7 +156,7 @@ export default {
   created() {
     this.updateClock()
   }
-}
+})
 </script>
 
 <style>

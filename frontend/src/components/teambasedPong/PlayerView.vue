@@ -23,6 +23,8 @@ import {
 import { PongTeam, PongRoundWinner } from './TeambasedPongModels'
 import JoystickComponent from '../shared/JoystickComponent.vue'
 import { sendPlayerAction } from '@/util/joystickMessageBuilder'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
@@ -93,9 +95,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -119,7 +119,6 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 const move = ({ y }: any) => {
@@ -224,7 +223,7 @@ const formatOrdinals = (n: number) => {
 
 defineExpose({
   update
-})
+} satisfies MinigameView)
 </script>
 
 <template>

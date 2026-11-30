@@ -79,7 +79,7 @@ export const processMiniGameResult = (payload: MemoryMixerResultPayload): MiniGa
     const result = payload.minigameResults(i)
     results.push({
       placement: result?.placement() || 0,
-      name: decodeURI(result?.name()) || '',
+      name: decodeURI(result?.name() || ''),
       rounds_won: result?.roundsWon() || 0
     })
   }

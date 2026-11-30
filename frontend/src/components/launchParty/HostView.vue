@@ -16,6 +16,8 @@ import {
 } from './LaunchPartyProcessor'
 import LightsComponent from './LightsComponent.vue'
 import { NScrollbar, NCard } from 'naive-ui'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const props = defineProps<{
   width: number
@@ -51,7 +53,7 @@ const update = (data: MiniGamePayloadType) => {
   switch (data.gamestatetype()) {
     case GameStateType.LaunchPartyLights: {
       viewState.value = ViewState.MiniGame
-      const lights: LaunchPartyLightsPayload = data.gamestatepayload(new LaunchPartyLightsPayload())
+      const lights = readPayload(data, LaunchPartyLightsPayload)
 
       lightsData.value = {
         practice_round: lights.pratice(),
@@ -61,15 +63,14 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.LaunchPartyResult: {
       viewState.value = ViewState.Results
-      const miniGameResultPayload: LaunchPartyResultPayload = data.gamestatepayload(
-        new LaunchPartyResultPayload()
-      )
+      const miniGameResultPayload = readPayload(data, LaunchPartyResultPayload)
 
       const results: LauncPartyResultPair[] = []
       for (let i = 0; i < miniGameResultPayload.minigameResultsLength(); i++) {
         const result = miniGameResultPayload.minigameResults(i)
+        if (!result) continue
         results.push({
-          player: decodeURI(result.name()) || '',
+          player: decodeURI(result.name() || ''),
           reaction_time: Number(result.reactionTime())
         })
       }
@@ -81,9 +82,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -92,12 +91,11 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 defineExpose({
   update
-})
+} satisfies MinigameView)
 </script>
 <template>
   <div class="h-full">

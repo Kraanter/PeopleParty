@@ -17,6 +17,8 @@ import { useWebSocketStore } from '@/stores/confettiStore'
 import { parseShellShufflePlayerPayload, parseShellShuffleResult } from './ShellShuffleProcessor'
 import type { ShellShufflePlayerData, ShellShuffleResult } from './ShellShuffleModels'
 import { ShellShufflePhase } from './ShellShuffleModels'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 defineProps<{
   width: number
@@ -114,9 +116,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const p: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const p = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: p.name() || '',
         description: p.instruction() || '',
@@ -125,10 +125,9 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
-defineExpose({ update })
+defineExpose({ update } satisfies MinigameView)
 </script>
 
 <template>

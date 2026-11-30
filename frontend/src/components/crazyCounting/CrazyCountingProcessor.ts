@@ -6,11 +6,10 @@ import {
   FBCrazyCountingResultPair
 } from '@/flatbuffers/messageClass'
 import type { CrazyCountingHostData, CrazyCountingResult } from './CrazyCountingModels'
+import { readPayload } from '@/util/readPayload'
 
 export function parseCrazyCountingHostPayload(data: MiniGamePayloadType): CrazyCountingHostData {
-  const payload: CrazyCountingHostEntitiesPayload = data.gamestatepayload(
-    new CrazyCountingHostEntitiesPayload()
-  )
+  const payload = readPayload(data, CrazyCountingHostEntitiesPayload)
 
   const entities = []
   for (let i = 0; i < payload.entitiesLength(); i++) {
@@ -34,9 +33,7 @@ export function parseCrazyCountingHostPayload(data: MiniGamePayloadType): CrazyC
 }
 
 export function parseCrazyCountingResultPayload(data: MiniGamePayloadType): CrazyCountingResult {
-  const payload: CrazyCountingResultPayload = data.gamestatepayload(
-    new CrazyCountingResultPayload()
-  )
+  const payload = readPayload(data, CrazyCountingResultPayload)
 
   const results = []
   for (let i = 0; i < payload.resultsLength(); i++) {

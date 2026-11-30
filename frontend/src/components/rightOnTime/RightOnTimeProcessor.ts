@@ -9,9 +9,10 @@ import type {
   RightOnTimeRoundResults
 } from './RightOnTimeModels'
 import { RightOnTimeRoundResultPayload } from '@/flatbuffers/right-on-time-round-result-payload'
+import { readPayload } from '@/util/readPayload'
 
 export function parseRightOnTimePayload(data: MiniGamePayloadType): RightOnTimeData {
-  const payload: RightOnTimePayload = data.gamestatepayload(new RightOnTimePayload())
+  const payload = readPayload(data, RightOnTimePayload)
 
   const submitted: string[] = []
   for (let i = 0; i < payload.submittedLength(); i++) {
@@ -31,16 +32,15 @@ export function parseRightOnTimeRoundResults(
   data: MiniGamePayloadType,
   clientName: string = ''
 ): RightOnTimeRoundResults {
-  const miniGameResultPayload: RightOnTimeRoundResultPayload = data.gamestatepayload(
-    new RightOnTimeRoundResultPayload()
-  )
+  const miniGameResultPayload = readPayload(data, RightOnTimeRoundResultPayload)
 
   const results: RightOnTimeRoundResultPair[] = []
   for (let i = 0; i < miniGameResultPayload.resultsLength(); i++) {
     const result = miniGameResultPayload.results(i)
+    if (!result) continue
     if (clientName == '' || result.name() == clientName) {
       results.push({
-        player: decodeURI(result.name()) || '',
+        player: decodeURI(result.name() || ''),
         diff: Number(result.diff())
       })
     }
@@ -54,16 +54,15 @@ export function parseRightOnTimeRoundResults(
 }
 
 export function parseRightOnTimeResults(data: MiniGamePayloadType): RightOnTimeResults {
-  const miniGameResultPayload: RightOnTimeResultPayload = data.gamestatepayload(
-    new RightOnTimeResultPayload()
-  )
+  const miniGameResultPayload = readPayload(data, RightOnTimeResultPayload)
 
   const results: RightOnTimeResultPair[] = []
   for (let i = 0; i < miniGameResultPayload.minigameResultsLength(); i++) {
     const result = miniGameResultPayload.minigameResults(i)
+    if (!result) continue
 
     results.push({
-      name: decodeURI(result.name()) || '',
+      name: decodeURI(result.name() || ''),
       round_one_diff: Number(result.roundOneDiff()),
       round_two_diff: Number(result.roundTwoDiff()),
       round_three_diff: Number(result.roundThreeDiff()),

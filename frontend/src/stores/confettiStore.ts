@@ -18,6 +18,7 @@ import {
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ViewState, useViewStore } from './viewStore'
+import { readUnion } from '@/util/readPayload'
 
 const baseUrl = `ws${window.location.protocol === 'https:' ? 's' : ''}:${window.location.host}/confetti`
 
@@ -42,7 +43,7 @@ export type LeaderboardPlayer = {
 
 export type PartyPrepSettings = {
   number_of_rounds: number
-  music_volume?: number // client side only
+  music_volume: number // client side only
   loop: boolean //client side only
   minigames: {
     name: string
@@ -155,7 +156,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
     switch (receivedMessage.type()) {
       case MessageType.Host: {
-        const hostPayload: HostPayloadType = receivedMessage.payload(new HostPayloadType())
+        const hostPayload = readUnion((t) => receivedMessage.payload(t), HostPayloadType)
         partyCode.value = hostPayload.roomId().toString()
         clientName.value = 'Host'
         if (isHosting.value) {
@@ -165,12 +166,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
       case MessageType.Join: {
         viewStore.setViewState(ViewState.PartyPrep)
-        const joinPayload = receivedMessage.payload(new JoinPayloadType())
+        const joinPayload = readUnion((t) => receivedMessage.payload(t), JoinPayloadType)
         listeners.value.forEach((listener) => listener(joinPayload.success()))
         break
       }
       case MessageType.Pause: {
-        const pausePayload = receivedMessage.payload(new PausePayloadType())
+        const pausePayload: PausePayloadType | null = receivedMessage.payload(
+          new PausePayloadType()
+        )
         if (pausePayload) {
           isPaused.value = pausePayload.pause()
         }
@@ -178,24 +181,21 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
       case MessageType.MiniGame: {
         viewStore.setViewState(ViewState.MiniGame)
-        const miniGamePayload: MiniGamePayloadType = receivedMessage.payload(
-          new MiniGamePayloadType()
-        )
+        const miniGamePayload = readUnion((t) => receivedMessage.payload(t), MiniGamePayloadType)
         viewStore.setViewData(miniGamePayload)
         listeners.value.forEach((listener) => listener(miniGamePayload))
         break
       }
       case MessageType.PartyPrep: {
-        const partyPrepPayload: PartyPrepPayloadType = receivedMessage.payload(
-          new PartyPrepPayloadType()
-        )
+        const partyPrepPayload = readUnion((t) => receivedMessage.payload(t), PartyPrepPayloadType)
 
         if (partyPrepPayload.partypreppayloadType()) viewStore.setViewState(ViewState.PartyPrep)
 
         switch (partyPrepPayload.partypreptype()) {
           case PartyPrepType.PartyPrepHostInformation: {
-            const payload: PartyPrepHostInformationPayload = partyPrepPayload.partypreppayload(
-              new PartyPrepHostInformationPayload()
+            const payload = readUnion(
+              (t) => partyPrepPayload.partypreppayload(t),
+              PartyPrepHostInformationPayload
             )
             const names = []
             for (let i = 0; i < payload.playersLength(); i++) {
@@ -206,11 +206,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
             break
           }
           case PartyPrepType.PartyPrepSettingsInformation: {
-            const payload: PartyPrepSettingsInformationPayload = partyPrepPayload.partypreppayload(
-              new PartyPrepSettingsInformationPayload()
+            const payload = readUnion(
+              (t) => partyPrepPayload.partypreppayload(t),
+              PartyPrepSettingsInformationPayload
             )
 
-            const minigames = []
+            const minigames: PartyPrepSettings['minigames'] = []
             for (let i = 0; i < payload.minigamesLength(); i++) {
               // get imageurl from minigame name
 
@@ -243,16 +244,18 @@ export const useWebSocketStore = defineStore('websocket', () => {
         break
       }
       case MessageType.Leaderboard: {
-        const leaderboardPayload: LeaderboardPayloadType = receivedMessage.payload(
-          new LeaderboardPayloadType()
+        const leaderboardPayload = readUnion(
+          (t) => receivedMessage.payload(t),
+          LeaderboardPayloadType
         )
         if (leaderboardPayload.leaderboardpayloadType())
           viewStore.setViewState(ViewState.Leaderboard, [])
 
         switch (leaderboardPayload.leaderboardtype()) {
           case LeaderboardType.LeaderboardInformation: {
-            const payload: LeaderboardInformationPayload = leaderboardPayload.leaderboardpayload(
-              new LeaderboardInformationPayload()
+            const payload = readUnion(
+              (t) => leaderboardPayload.leaderboardpayload(t),
+              LeaderboardInformationPayload
             )
             const newEntries: LeaderboardPlayer[] = []
             for (let i = 0; i < payload.leaderboardLength(); i++) {

@@ -17,6 +17,8 @@ import { ref } from 'vue'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { NCard } from 'naive-ui'
 import PartyButton from '../PartyButton.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 enum ViewState {
   None,
@@ -66,7 +68,7 @@ interface playerDataPayload {
 // game data
 const playerData = ref<playerDataPayload>()
 
-const timerId = ref(null)
+const timerId = ref<ReturnType<typeof setTimeout> | null>(null)
 const showMatchResultBool = ref(false)
 const firstTime = ref(true)
 
@@ -86,9 +88,7 @@ function update(payload: MiniGamePayloadType) {
   switch (payload.gamestatetype()) {
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = payload.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(payload, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -98,7 +98,7 @@ function update(payload: MiniGamePayloadType) {
     }
     case GameStateType.RPSBracketPlayer: {
       viewState.value = ViewState.MiniGame
-      const input: RPSBracketPlayerPayload = payload.gamestatepayload(new RPSBracketPlayerPayload())
+      const input = readPayload(payload, RPSBracketPlayerPayload)
 
       if (firstTime.value) {
         firstTime.value = false
@@ -150,14 +150,15 @@ function player_action(action: RPSChoice) {
 }
 
 function isResultScreen() {
+  const data = playerData.value
+  if (!data) return false
   return (
-    (playerData.value.opponentChoice && playerData.value.winner != '') ||
-    (playerData.value.choice != RPSChoice.None &&
-      playerData.value.choice == playerData.value.opponentChoice)
+    (data.opponentChoice && data.winner != '') ||
+    (data.choice != RPSChoice.None && data.choice == data.opponentChoice)
   )
 }
 
-defineExpose({ update })
+defineExpose({ update } satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState == ViewState.Introduction">

@@ -22,6 +22,8 @@ import {
 import { PongRoundWinner } from './TeambasedPongModels'
 import TeambasedPongPrepView from './TeambasedPongPrepView.vue'
 import TeambasedPongGameView from './TeambasedPongGameView.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 defineProps<{
   width: number
@@ -97,9 +99,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -123,7 +123,6 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 const getRoundWinnerText = () => {
@@ -165,7 +164,7 @@ defineExpose({
           gameViewRef.value?.__devSmoothedDirection?.(team, name)
       }
     : {})
-})
+} satisfies MinigameView)
 </script>
 
 <template>

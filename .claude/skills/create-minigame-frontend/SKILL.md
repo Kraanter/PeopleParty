@@ -23,14 +23,11 @@ and SpriteMap files.
 Before writing any code, read existing implementations to match established patterns. Read BOTH
 `<script>` and `<template>` sections for each.
 
-**Migration status, read this first**: `shellShuffle` and `marbleMania` have been migrated onto the
-new `@/composables/pixi` layer (`useGameCanvas`/`createEntityLayer`/`useSnapshotBuffer`) and are the
-primary references below for any new canvas-based minigame. `teambasedPong`, `highwayHustle`,
-`rpsBracket`, `businessBailout`, and `crazyCounting` still use the older `vue3-pixi` library — real,
-currently-shipping code, still worth reading for non-canvas concerns, but **not** the canvas-setup
-pattern to copy (full backfill is tracked separately in `docs/frontend-infrastructure-plan.md`,
-Phase 4). Build every new minigame on the composable layer regardless of how many existing
-minigames still look like the old pattern.
+**Canvas pattern**: every canvas-based minigame now runs on the `@/composables/pixi` layer
+(`useGameCanvas`/`createEntityLayer`/`useSnapshotBuffer`/`loadTexture`), and `vue3-pixi` has been
+removed from the project (ESLint bans it). `shellShuffle` and `marbleMania` are the primary
+references below; the other five canvas games follow the same structure and are good secondary
+references for specific techniques.
 
 **Required reading — reference games** (read ALL files in each directory):
 - `frontend/src/components/shellShuffle/` — **primary reference for simple/single-entity
@@ -45,27 +42,25 @@ minigames still look like the old pattern.
   prop + `watch(..., { immediate: true })` pattern (not a template-ref push) for getting live host
   data into the canvas-owning child — the pattern to default to for new minigames, see the
   Responsive Design section below
-- `frontend/src/components/highwayHustle/` — **old pattern, not yet migrated** (still
-  `vue3-pixi`/`<Application>`/`<Graphics @render>`). Still worth reading for its sprite-map
-  approach (`Application` + `Graphics` + `Sprite` + `Text`) and joystick input — don't copy its
-  canvas setup or `ResizeObserver` handling into a new minigame
+- `frontend/src/components/highwayHustle/` — sprites set via `loadTexture` (pooled cars and
+  obstacles through `createEntityLayer`), `worldSize` letterboxing, joystick input, and a
+  results screen whose slot positions are a precomputed constant rather than a side effect of a
+  render
 - `frontend/src/components/memoryMixer/` — Grid-based layout (non-PixiJS), GridView subcomponent,
   card flipping, `NCard`/`NScrollbar` from Naive UI, `sendPlayerAction` inline pattern
-- `frontend/src/components/crazyCounting/` — **old pattern, not yet migrated.** PixiJS with entity
-  rendering, `appSize = Math.min(width, height)` canvas sizing — don't copy the canvas setup; see
-  the Responsive Design section below for the new-pattern equivalent (the `size:` sizing mode)
+- `frontend/src/components/crazyCounting/` — pooled sprite entities with `loadTexture`,
+  `worldSize` letterboxing, Models + Processor split
 
 **Recommended reading — additional patterns** (scan files):
-- `frontend/src/components/teambasedPong/` — **old pattern, not yet migrated** (still
-  `vue3-pixi`). Its multi-phase `ViewState` (RoundPrep, MiniGame, RoundResult, Results) and
-  joystick input are still good references; ignore its `canvasWidth`/`canvasHeight`/`MAP_ASPECT`/
-  `ResizeObserver` sizing code and its `watch(payloadData, () => {}, { deep: true })` — the latter
-  is a known dead no-op left over from fighting `vue3-pixi`'s implicit redraw trigger, not a
-  pattern to learn from
-- `frontend/src/components/businessBailout/` — **old pattern, not yet migrated** (`vue3-pixi`).
-  PixiJS for graphs, parser pattern, multiple subcomponents — don't copy its canvas setup
-- `frontend/src/components/rpsBracket/` — **old pattern, not yet migrated** (`vue3-pixi`). PixiJS
-  for bracket visualization — don't copy its canvas setup
+- `frontend/src/components/teambasedPong/` — multi-phase `ViewState` (RoundPrep, MiniGame,
+  RoundResult, Results), joystick input, **two separate canvas components**
+  (`TeambasedPongPrepView.vue`/`TeambasedPongGameView.vue`) because a `useGameCanvas` container
+  must exist at mount and can't sit behind a hidden `v-if` branch, and `startAnimating` with
+  `dt`-based smoothing (`1 - Math.pow(1 - factor, dt / NETWORK_TICK_MS)`)
+- `frontend/src/components/businessBailout/` — self-measuring canvas (neither `size` nor
+  `worldSize`), parser pattern, multiple subcomponents, and a time-based replay pan in
+  `components/ResultGraph.vue` driven by `startAnimating`
+- `frontend/src/components/rpsBracket/` — self-measuring canvas for bracket visualization
 - `frontend/src/components/unscrambled/` — text-based, Models + Processor pattern (unaffected by
   the PixiJS changes)
 - `frontend/src/components/rightOnTime/` — FlipClock subcomponent, Models + Processor, custom
@@ -85,6 +80,10 @@ minigames still look like the old pattern.
   payloadType)` utility
 - `frontend/src/util/joystickMessageBuilder.ts` — `sendPlayerAction(gameName, x, y)` and
   `sendPlayerEvent(gameName, event)`
+- `frontend/src/util/readPayload.ts` — `readPayload(data, SomePayload)` for typed FlatBuffer
+  payload reads (use it instead of calling `data.gamestatepayload(...)` directly)
+- `frontend/src/components/MinigameView.ts` — the `MinigameView` interface both views' `update`
+  exposes must satisfy
 - `frontend/src/stores/confettiStore.ts` — WebSocket store: `sendMessage()`, `clientName`,
   `isHosting`
 - `frontend/src/assets/main.css` — global styles, CSS variables, color tokens, `.text-body`/
@@ -164,11 +163,10 @@ Parse functions that convert `MiniGamePayloadType` into typed model data:
 import type { MiniGamePayloadType } from '@/flatbuffers/messageClass'
 import { {GameName}HostPayload } from '@/flatbuffers/{generated-file}'
 import type { {GameName}HostData } from './{GameName}Models'
+import { readPayload } from '@/util/readPayload'
 
 export function parse{GameName}HostPayload(data: MiniGamePayloadType): {GameName}HostData {
-  const payload: {GameName}HostPayload = data.gamestatepayload(
-    new {GameName}HostPayload()
-  )
+  const payload = readPayload(data, {GameName}HostPayload) // typed as {GameName}HostPayload
 
   return {
     time_left: payload.timeLeft()
@@ -178,10 +176,18 @@ export function parse{GameName}HostPayload(data: MiniGamePayloadType): {GameName
 ```
 
 Rules:
+- Read the payload with `readPayload(data, {GameName}HostPayload)` — never
+  `const p: X = data.gamestatepayload(new X())`: the generated accessor returns `any`, so that
+  annotation is decorative and a wrong constructor compiles silently. `readPayload` infers the type
+  from the constructor and throws if the payload is absent (it doesn't check the discriminator, so
+  only call it inside the matching `data.gamestatetype()` case)
 - `Number()` wrap ALL FlatBuffer `bigint` fields (timestamps, large counters)
-- `decodeURI()` on ALL FlatBuffer string fields (player names are URI-encoded on backend)
+- `decodeURI()` on ALL FlatBuffer string fields (player names are URI-encoded on backend), with
+  the fallback **inside** the call: `decodeURI(item.name() || '')`. `decodeURI(item.name()) || ''`
+  renders the string `"null"` (`decodeURI(null) === 'null'`) and fails `strict` type-checking
 - Iterate vectors with `for (let i = 0; i < payload.xxxLength(); i++)` pattern
-- Null-check vector elements: `const item = payload.xxx(i); if (item) { ... }`
+- Null-check vector elements: `const item = payload.xxx(i); if (!item) continue` — element
+  accessors return `T | null`, and the project compiles with `strict: true`
 - Import generated payload classes from `@/flatbuffers/messageClass` (barrel) or from individual
   generated files (both patterns exist in codebase)
 
@@ -202,6 +208,8 @@ import {
   MiniGameIntroductionPayload,
   type MiniGamePayloadType
 } from '@/flatbuffers/messageClass'
+import { readPayload } from '@/util/readPayload'
+import type { MinigameView } from '@/components/MinigameView'
 
 const props = defineProps<{
   width: number
@@ -240,9 +248,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -256,12 +262,9 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
-defineExpose({
-  update
-})
+defineExpose({ update } satisfies MinigameView)
 </script>
 ```
 
@@ -366,7 +369,6 @@ const update = (data: MiniGamePayloadType) => {
     }
     // ...
   }
-  return []
 }
 ```
 
@@ -392,8 +394,10 @@ with `{ immediate: true }` doesn't have that race. `shellShuffle`'s simpler temp
 call is still valid — it's a single, always-present child with no such race — but don't reach for
 it reflexively in new code; default to prop + watch unless you're confident there's no race.
 
-**Sizing modes** — `useGameCanvas` supports exactly two, pick one (mutually exclusive):
-- **`worldSize: { width, height }`** (used by both `shellShuffle` and `marbleMania`) — letterboxes
+**Sizing modes** — `useGameCanvas` has three (if both `size` and `worldSize` are passed, `size`
+wins):
+- **`worldSize: { width, height }`** (used by `shellShuffle`, `marbleMania`, `highwayHustle`,
+  `teambasedPong`, `crazyCounting` — fixed-aspect worlds whose circles/sprites would warp) — letterboxes
   to that aspect ratio via the container element's own `ResizeObserver`, computing
   `canvas.scale`/`canvas.offsetX`/`canvas.offsetY` for you. Draw in world units inside `render`.
 - **`size: () => ({ width, height })`** — "trust the parent" mode (e.g. wiring straight to
@@ -402,8 +406,12 @@ it reflexively in new code; default to prop + watch unless you're confident ther
   `appSize = Math.min(props.width, props.height)` square-canvas pattern — compute whatever shape
   you need once inside the `size()` callback instead of hand-rolling it.
 
-Neither migrated minigame currently uses `size:` (both use `worldSize`) — it's a fully supported
-option, just not yet exercised by a shipped example.
+- **Neither option** (used by `rpsBracket` and `businessBailout`, which have no proportional
+  "world") — the same container `ResizeObserver`, but the canvas simply fills the container at
+  scale `1`. Letterboxing such a view would only shrink it for no benefit.
+
+No shipped minigame uses `size:` yet — it's a fully supported option, just not exercised by an
+example.
 
 **HTML overlays aligned with the canvas** (e.g. shellShuffle's cup-number labels) — read
 `canvas.scale.value`, `canvas.offsetX.value`, `canvas.offsetY.value`. These are `ComputedRef`s and
@@ -485,6 +493,8 @@ import {
   type MiniGamePayloadType
 } from '@/flatbuffers/messageClass'
 import { useWebSocketStore } from '@/stores/confettiStore'
+import { readPayload } from '@/util/readPayload'
+import type { MinigameView } from '@/components/MinigameView'
 
 const websocketStore = useWebSocketStore()
 
@@ -531,9 +541,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -547,12 +555,9 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
-defineExpose({
-  update
-})
+defineExpose({ update } satisfies MinigameView)
 </script>
 ```
 
@@ -721,14 +726,17 @@ After implementation, verify:
 
 1. **Directory name** matches `get_camel_case_name()` from backend exactly (camelCase)
 2. **Files** are named `HostView.vue` and `PlayerView.vue` exactly
-3. **`defineExpose({ update })`** is present in both components
+3. **`defineExpose({ update } satisfies MinigameView)`** is present in both components, and
+   `npm run type-check` passes (`strict: true` — this is what enforces the contract)
 4. **`GameStateType` enum values** match what's in `frontend/src/flatbuffers/messageClass.ts`
 5. **No unscoped `<style>` blocks** — `<style scoped>` is fine for animations, avoid it for
    general layout/color
 6. **No semicolons**, single quotes, 2-space indentation
 7. **All FlatBuffer bigint fields** wrapped with `Number()`
-8. **All FlatBuffer string fields** decoded with `decodeURI()`
-9. **Game name string** in message builders matches backend `get_camel_case_name()`
+8. **All FlatBuffer string fields** decoded with `decodeURI(x.name() || '')`, and every payload
+   read through `readPayload(data, SomePayload)`
+9. **Game name string** in message builders matches backend `get_camel_case_name()` — run
+   `npm run check:minigames` at the repo root (also runs in CI)
 10. **Host view scales properly** — check that canvas/layout uses scale factor or relative sizing,
     no hardcoded pixel values
 11. **Player view is mobile-friendly** — check touch targets, vertical layout, no horizontal
@@ -754,21 +762,26 @@ After implementation, verify:
 | Script setup | Always `<script lang="ts" setup>` | — |
 | Section order | `<script>` → `<template>` | `<style scoped>` allowed for animation only |
 | Props | `defineProps<{ width: number; height: number }>()` | — |
-| Expose | `defineExpose({ update })` | — |
+| Expose | `defineExpose({ update } satisfies MinigameView)` | — |
 
 ## Common Pitfalls
 
 - **Directory name mismatch** — must exactly match `get_camel_case_name()` from backend;
   `teambasedPong` not `TeambasedPong` or `teambased_pong`
-- **Forgetting `defineExpose({ update })`** — GameManager calls `gameViewRef.value?.update(data)`,
-  won't work without expose
+- **Forgetting `defineExpose({ update } satisfies MinigameView)`** — GameManager calls
+  `gameViewRef.value?.update?.(data)`, which silently does nothing without the expose. Use
+  `satisfies`, not `defineExpose<MinigameView>(...)` — the generic form narrows the exposed type
+  and hides any dev-only `__dev*` hooks spread into the same object from the harness routes
 - **Hardcoded pixel values in HostView** — breaks on different screen sizes; draw in world units
   and let `useGameCanvas`'s `worldSize` letterboxing (or its `size:` callback) handle scaling —
   never multiply coordinates by a hand-rolled scale factor
 - **Not wrapping FlatBuffer bigints with `Number()`** — causes TypeScript type errors or NaN
   rendering
 - **Not decoding FlatBuffer strings with `decodeURI()`** — player names with special characters
-  display as encoded
+  display as encoded. Put the fallback inside: `decodeURI(x.name() || '')` —
+  `decodeURI(x.name()) || ''` renders `"null"`
+- **Annotating a raw `data.gamestatepayload(new X())` call** — the accessor returns `any`, so
+  the annotation checks nothing; use `readPayload(data, X)`
 - **Using unscoped `<style>` blocks for general styling** — only Tailwind utility classes for
   layout/color; `<style scoped>` is fine, but only for CSS animations
 - **Semicolons or double quotes** — Prettier config forbids both
@@ -779,17 +792,21 @@ After implementation, verify:
   acceptable in Processor files
 - **Not showing personal result on PlayerView results** — always compute `personalResult` from
   `websocketStore.clientName` and display it prominently
-- **Missing `return []`** — the `update()` function should return `[]` at the end (convention
-  from existing games)
+- **Returning a value from `update()`** — the `MinigameView` contract is `=> void`, and
+  `GameManager` discards the result; the old `return []` convention is gone
 - **Hand-rolling a `ResizeObserver` for canvas sizing** — `useGameCanvas`'s `worldSize`/`size`
   modes already handle this; a second, independent `ResizeObserver` (or a manually computed
   `Math.min(width, height)`) duplicates work it already does and is a sign the composable isn't
   being used
-- **Importing from `vue3-pixi`, or writing an `<Application>`/`<Graphics @render>` template block,
-  in a NEW minigame** — that library and pattern are legacy (5 not-yet-migrated minigames still use
-  them; full removal is a separate future phase, see `docs/frontend-infrastructure-plan.md`). New
-  canvas code goes through `@/composables/pixi` only: a plain `<div ref="containerRef">` mount
-  point plus raw PixiJS display objects added imperatively to `canvas.root`
+- **Importing from `vue3-pixi`, importing `Application` from `pixi.js`, or writing an
+  `<Application>`/`<Graphics @render>` template block** — `vue3-pixi` has been removed and ESLint
+  bans both imports outside `src/composables/pixi/`. Canvas code goes through
+  `@/composables/pixi` only: a plain `<div ref="containerRef">` mount point plus raw PixiJS display
+  objects (`Graphics`/`Sprite`/`Container`/`Text`, imported from `pixi.js`) added imperatively to
+  `canvas.root`
+- **`Sprite.from(url)` / `Texture.from(url)` for an image that hasn't been loaded** — in Pixi v8
+  these only read the asset cache and silently render nothing; use
+  `loadTexture(sprite, url, invalidate)` from `@/composables/pixi`
 - **Forgetting `canvas.stopAnimating()`** after a `startAnimating()`-driven camera ease or similar
   — it is never auto-stopped, so an idle scene will keep rendering every frame forever
 - **Duplicate keys in one `createEntityLayer.sync()` call** — silently dropped with a

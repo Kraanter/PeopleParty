@@ -103,7 +103,7 @@ void CrazyCounting_MiniGame::start_result() {
 
     auto payload = CreateCrazyCountingResultPayload(builder, entity_count, results_vector);
 
-    auto miniGame = builder.CreateString("crazyCounting");
+    auto miniGame = builder.CreateString(get_camel_case_name());
     auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_CrazyCountingResult,
                                                       GameStatePayload_CrazyCountingResultPayload, payload.Union());
 
@@ -130,7 +130,7 @@ void CrazyCounting_MiniGame::send_entities() {
     // Encode payload to binary
     auto payload = CreateCrazyCountingHostEntitiesPayload(builder, remaining_time, entities_vector, submitted_players_vector);
 
-    auto miniGame = builder.CreateString("crazyCounting");
+    auto miniGame = builder.CreateString(get_camel_case_name());
 
     auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_CrazyCountingHostEntities,
                                                       GameStatePayload_CrazyCountingHostEntitiesPayload, payload.Union());
@@ -150,7 +150,7 @@ void CrazyCounting_MiniGame::send_player_update(int client_id) {
 
     auto payload = CreateCrazyCountingPlayerUpdatePayload(builder, players[client_id].get_count(), remaining_time, players[client_id].submitted);
 
-    auto miniGame = builder.CreateString("crazyCounting");
+    auto miniGame = builder.CreateString(get_camel_case_name());
     
     auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_CrazyCountingPlayerUpdate,
                                                       GameStatePayload_CrazyCountingPlayerInputPayload, payload.Union());

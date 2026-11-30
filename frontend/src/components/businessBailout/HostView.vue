@@ -14,6 +14,8 @@ import {
   type BusinessBailoutHostData
 } from './parser'
 import BusinessBailoutGameView from './BusinessBailoutGameView.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 enum ViewState {
   None,
@@ -56,9 +58,7 @@ function update(payload: MiniGamePayloadType) {
   switch (payload.gamestatetype()) {
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = payload.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(payload, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -112,7 +112,7 @@ defineExpose({
         }
       }
     : {})
-})
+} satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState === ViewState.Introduction">

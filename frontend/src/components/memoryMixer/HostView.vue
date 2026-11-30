@@ -21,6 +21,8 @@ import {
   type RoundResult
 } from './GridProcessor'
 import { NCard } from 'naive-ui'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const props = defineProps<{
   width: number
@@ -72,54 +74,45 @@ const update = (data: MiniGamePayloadType) => {
   switch (data.gamestatetype()) {
     case GameStateType.MemoryMixerGrid: {
       viewState.value = ViewState.MiniGame
-      const hostEntitiesPayload: MemoryMixerGridPayload = data.gamestatepayload(
-        new MemoryMixerGridPayload()
-      )
+      const hostEntitiesPayload = readPayload(data, MemoryMixerGridPayload)
 
       grid.value = processGrid(hostEntitiesPayload)
-      return null
+      break
     }
     case GameStateType.MemoryMixerRoundResult: {
       viewState.value = ViewState.RoundResults
-      const roundResultPayload: MemoryMixerRoundResultPayload = data.gamestatepayload(
-        new MemoryMixerRoundResultPayload()
-      )
+      const roundResultPayload = readPayload(data, MemoryMixerRoundResultPayload)
 
       roundResult.value = processRoundResult(roundResultPayload)
 
       eliminatedPlayers.value.push(...roundResult.value.wrongNames)
 
-      return roundResultPayload
+      break
     }
     case GameStateType.MemoryMixerResult: {
       viewState.value = ViewState.Results
-      const miniGameResultPayload: MemoryMixerResultPayload = data.gamestatepayload(
-        new MemoryMixerResultPayload()
-      )
+      const miniGameResultPayload = readPayload(data, MemoryMixerResultPayload)
 
       miniGameResult.value = processMiniGameResult(miniGameResultPayload)
 
-      return null
+      break
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
         time_left: Number(introPayload.timeLeft())
       }
-      return intro.value
+      break
     }
   }
-  return []
 }
 
 defineExpose({
   update
-})
+} satisfies MinigameView)
 </script>
 <template>
   <div class="h-full">

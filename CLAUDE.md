@@ -39,7 +39,8 @@ Client (Vue) → WebSocket → nginx (/confetti/) → Backend (C++) → Party �
 
 `Game` (`backend/src/game.h/cpp`) orchestrates three `GameState` subclasses:
 1. **PartyPrep** — lobby, round/game selection
-2. **MiniGame** — the active minigame (queued, drawn from `Game::add_minigames()`)
+2. **MiniGame** — the active minigame (queued, drawn from `Game::add_minigames()` — shuffled,
+   then reversed if the first game would repeat the last one played)
 3. **Leaderboard** — score display between games
 
 `GameState` declares the shared contract every state (including every minigame) must implement:
@@ -130,32 +131,51 @@ doesn't implement it.
   indent, 100-char width, no trailing commas. ESLint itself only enforces Vue/TS correctness rules
   (`@vue/eslint-config-prettier/skip-formatting` disables ESLint's own stylistic rules) — Prettier
   is the sole source of truth for formatting
-- **TypeScript**: `strict: false`. `interface` for object/model shapes, `type` for unions.
-  `Number()` wrap every FlatBuffer `bigint` field; `decodeURI()` every FlatBuffer string field
-  (names are URI-encoded server-side). `@/` alias maps to `src/`
+- **TypeScript**: `strict: true` (inherited from `@vue/tsconfig`; `tsconfig.app.json` no longer
+  overrides it), enforced by `npm run type-check` in CI. `interface` for object/model shapes, `type`
+  for unions. `@/` alias maps to `src/`
+- **Reading FlatBuffer payloads**: the generated union accessors (`gamestatepayload()`,
+  `payload()`, `partypreppayload()`, `leaderboardpayload()`, `shape()`) return `any`, so never call
+  them with a decorative type annotation — use `readPayload(data, SomePayload)` for a minigame's
+  `MiniGamePayloadType`, or `readUnion((t) => message.payload(t), SomePayloadType)` for any other
+  union (`frontend/src/util/readPayload.ts`). Both infer the type from the constructor and throw if
+  the field is absent; neither checks the union discriminator, so dispatch on
+  `data.gamestatetype()` first
+- **FlatBuffer nulls**: table-vector elements (`payload.results(i)`) and string fields (`.name()`)
+  return `T | null`. Guard elements with `const r = payload.results(i); if (!r) continue`, and
+  write `decodeURI(r.name() || '')` — **not** `decodeURI(r.name()) || ''`, which renders the string
+  `"null"` because `decodeURI(null) === 'null'`. `Number()` wrap every FlatBuffer `bigint` field;
+  `decodeURI()` every FlatBuffer string field (names are URI-encoded server-side)
 - **Minigame routing is fully automatic** — `GameManager.vue` loads
   `defineAsyncComponent(() => import(`./${name}/${componentName}View.vue`))` where `name` comes
   from the payload's `minigame()` string. There is **no switch/case to edit** and no manual
   registration; the directory name (camelCase) must exactly match the backend's
   `get_camel_case_name()`, and the files must be named exactly `HostView.vue`/`PlayerView.vue`
-- Both views must `defineExpose({ update(data: MiniGamePayloadType) { ... } })`; by convention
-  `update()` returns `[]` at the end
-- **PixiJS — new minigames use raw `pixi.js` v8 behind the composables in
+  (`npm run check:minigames` at the repo root verifies this, and runs in CI)
+- Both views expose `update` against the shared `MinigameView` interface
+  (`frontend/src/components/MinigameView.ts`): `defineExpose({ update } satisfies MinigameView)`,
+  where `update` is `(data: MiniGamePayloadType) => void` — no return value (`GameManager.vue`
+  discards it). Use `satisfies`, not `defineExpose<MinigameView>(...)`: the generic form narrows
+  the exposed type to exactly `MinigameView`, hiding the dev-only `__dev*` hooks that four HostViews
+  spread into the same object (`...(import.meta.env.DEV ? { ... } : {})`) for the harness routes
+- **PixiJS — every canvas minigame uses raw `pixi.js` v8 behind the composables in
   `frontend/src/composables/pixi/`** (`useGameCanvas`, `createEntityLayer`, `useSnapshotBuffer`,
-  all exported from `@/composables/pixi`) — never `vue3-pixi`, and never `pixi.js` directly outside
-  that directory. `vue3-pixi` is still an installed, transitional dependency: 5 minigames
-  (`highwayHustle`, `teambasedPong`, `rpsBracket`, `businessBailout`, `crazyCounting`) haven't been
-  migrated off it and still use its `<Application>`/`<Graphics @render>` template pattern — don't
-  copy that into a new minigame. Removing `vue3-pixi` entirely is a separate, tracked phase (see
-  `docs/frontend-infrastructure-plan.md`, Phase 4)
-- **The three composables**: `useGameCanvas({ container, render, worldSize?, size?,
+  `loadTexture`, all exported from `@/composables/pixi`). All 7 canvas minigames are migrated and
+  `vue3-pixi` has been removed. ESLint (`.eslintrc.cjs`) bans `vue3-pixi` entirely and bans the
+  `Application` import from `pixi.js` outside `src/composables/pixi/**` — `Application` is only
+  ever constructed by `useGameCanvas`. Importing `Graphics`/`Sprite`/`Container`/`Text` etc. from
+  `pixi.js` in a `*GameView.vue` to build display objects is the intended usage
+- **The composables**: `useGameCanvas({ container, render, worldSize?, size?,
   backgroundColor?, ... })` owns the `Application` lifecycle (async init/teardown), a shared
   cross-canvas `requestAnimationFrame` loop gated by an explicit `invalidate()` dirty flag (never a
-  `maxFPS` cap), and sizing — two mutually-exclusive modes: `worldSize: {width, height}` letterboxes
-  via the container's own `ResizeObserver` (computing `canvas.scale`/`offsetX`/`offsetY`, all
-  `ComputedRef`s — not auto-unwrapped in templates, since `canvas` itself isn't a ref); `size: () =>
-  ({width, height})` instead trusts a size the parent already computed (e.g. `GameManager`'s
-  props), with no letterboxing math. Add your scene graph to `canvas.root`, never `canvas.app.stage`
+  `maxFPS` cap), and sizing, in one of three modes: `size: () => ({width, height})` trusts a size
+  the caller already computed, with no letterboxing math (it wins if `worldSize` is also given);
+  `worldSize: {width, height}` letterboxes via the container's own `ResizeObserver` (computing
+  `canvas.scale`/`offsetX`/`offsetY`, all `ComputedRef`s — not auto-unwrapped in templates, since
+  `canvas` itself isn't a ref) — for fixed-aspect worlds (`highwayHustle`, `teambasedPong`,
+  `crazyCounting`, `marbleMania`, `shellShuffle`); neither option fills the container at scale 1
+  via the same `ResizeObserver` — for views with no proportional world (`rpsBracket`,
+  `businessBailout`). Add your scene graph to `canvas.root`, never `canvas.app.stage`
   directly. `canvas.startAnimating(cb)`/`stopAnimating()` opts into a continuous per-frame `{dt}`
   callback for interpolation (camera easing etc.) on top of the default invalidate-on-push model —
   `startAnimating` is never auto-stopped, call `stopAnimating()` once settled. `createEntityLayer
@@ -168,27 +188,44 @@ doesn't implement it.
   `ShallowRef` safe to read in templates. `initial` must be a real first snapshot, not a
   placeholder — `GameManager.vue`'s 500ms mount debounce means several backend snapshots can arrive
   and be dropped before this is even constructed
+- **Sprite textures**: in Pixi v8, `Texture.from(url)`/`Sprite.from(url)` only read the asset
+  cache — they never fetch a URL that hasn't been loaded, and silently render `Texture.EMPTY`
+  (only a console warning). Always set sprite textures via `loadTexture(sprite, url, invalidate)`,
+  which checks `Assets.cache` and falls back to `Assets.load(url)` (deduping in-flight loads)
 - **Passing live data into a canvas-owning child component**: default to a prop +
   `watch(() => props.someData, handler, { immediate: true })` in the child (see `marbleMania`), not
   a template-ref `push()` call from the parent — `HostView.vue`'s `update()` typically sets a prop
   and flips `viewState` in the same synchronous tick, so a template ref into the not-yet-mounted
   child isn't populated yet on the very first message (a real bug this fixed). `shellShuffle`'s
   simpler template-ref `push()` call is still fine for a genuinely single-child view with no such
-  race — it's not deprecated, just don't reach for it by default in new code
+  race — it's not deprecated, just don't reach for it by default in new code. A canvas container
+  must exist when `useGameCanvas` mounts, so a view with two canvases behind `v-if` branches needs
+  one child component per canvas (see `teambasedPong`'s `TeambasedPongPrepView`/`GameView`)
 - Reference components — `shellShuffle` (simple: one shared `Graphics`, redrawn on
   `invalidate()`) and `marbleMania` (complex: pooled `createEntityLayer` entities across z-ordered
   containers, `startAnimating` camera easing, prop+`watch` data intake, plus a third "static
-  one-shot canvas" tier in `MarbleManiaResultsView.vue`) are the two migrated, new-pattern
-  references — read these first for any new canvas minigame. See Development Workflows below for
-  their live dev harness routes. `teambasedPong`/`highwayHustle`/`crazyCounting`/`rpsBracket`/
-  `businessBailout` are **not yet migrated** — still real, shipping `vue3-pixi` code, worth reading
-  for non-canvas concerns (e.g. `highwayHustle`'s sprite maps) but don't copy their canvas setup,
-  `ResizeObserver` handling, or `<Application>`/`<Graphics @render>` template usage into new work.
-  `memoryMixer` remains the reference for non-canvas, Naive UI grid layouts. `shellGame` was
-  deleted — don't reference it, even if you see stray build artifacts mentioning it in
-  `frontend/dist/`
+  one-shot canvas" tier in `MarbleManiaResultsView.vue`) are the primary references — read these
+  first for any new canvas minigame. The other five (`highwayHustle` — sprites via `loadTexture`,
+  results slots as a precomputed constant; `teambasedPong` — two canvases, `dt`-based smoothing;
+  `crazyCounting`, `rpsBracket`, `businessBailout` — the last two self-measuring) follow the same
+  thin `HostView.vue` + `{Game}Processor.ts` + canvas-owning `{Game}GameView.vue` split. See
+  Development Workflows below for their live dev harness routes. `memoryMixer` remains the
+  reference for non-canvas, Naive UI grid layouts. `shellGame` was deleted — don't reference it,
+  even if you see stray build artifacts mentioning it in `frontend/dist/`
+- **Stores**: Pinia, all setup-style (`defineStore('id', () => { ... })`), read with
+  `storeToRefs`. Ids: `websocket` (`confettiStore.ts`), `view` (`viewStore.ts`), `color`
+  (`colorStore.ts`), `releases` (`releasesStore.ts`). The WebSocket sets
+  `binaryType = 'arraybuffer'`; every message is a FlatBuffer `Message`
+- **Styling globals**: `src/assets/main.css` holds the `@tailwind` directives and the
+  `--color-*` CSS variables that `tailwind.config.js` maps to the `primary`/`secondary`/`text`
+  color tokens (plus `-light`/`-dark` variants); `font-kanit` is set on the app root; full-height
+  layouts use `calc(var(--vh, 1vh) * 100)` (set by `main.ts`) as the fallback for `dvh`
 - Routes: `host`, `join`, `info`, `releases`, defined in `frontend/src/router/index.ts` with
-  lazy-loaded route components
+  lazy-loaded route components (`createWebHistory`). `/` redirects mobile devices to `/join` and
+  everything else to `/host` via `isMobile()` (`src/util/detectmobilebrowser.ts`); six dev-only
+  `/dev/*` routes (see Development Workflows) and a catch-all redirect to `/` complete the list
+- Frontend dependencies: Vue 3, Vue Router, Pinia, pixi.js v8, Tailwind CSS 3, Naive UI,
+  `flatbuffers` (runtime for the generated code), `vue-flip` (memoryMixer), `date-fns`
 
 ---
 
@@ -236,18 +273,23 @@ npm run dev  # binds 0.0.0.0 for mobile device testing on the same network
 
 **PixiJS dev harnesses** (dev only, once the frontend dev server above is running):
 ```
-http://localhost:5173/dev/pixi-playground        # synthetic composable regression/reference check
-http://localhost:5173/dev/shellshuffle-harness   # mounts the real ShellShuffleGameView + __devPush hook
-http://localhost:5173/dev/marblemania-harness    # mounts the real marbleMania HostView + __devUpdateHost hook
+http://localhost:5173/dev/pixi-playground            # synthetic composable regression/reference check
+http://localhost:5173/dev/shellshuffle-harness       # mounts the real ShellShuffleGameView + __devPush hook
+http://localhost:5173/dev/marblemania-harness        # mounts the real marbleMania HostView + __devUpdateHost hook
+http://localhost:5173/dev/highwayhustle-harness      # real highwayHustle HostView + __devUpdateHost/__devUpdateResult
+http://localhost:5173/dev/teambasedpong-harness      # real teambasedPong HostView + __devUpdateRoundPrep/__devUpdateHost
+http://localhost:5173/dev/businessbailout-harness    # real businessBailout HostView + __devUpdateHost/__devUpdateResults
 ```
-All three are `import.meta.env.DEV`-gated routes in `frontend/src/router/index.ts`, never present
+All six are `import.meta.env.DEV`-gated routes in `frontend/src/router/index.ts`, never present
 in a production build. `/dev/pixi-playground` exercises `useGameCanvas`/`createEntityLayer`/
 `useSnapshotBuffer` (`frontend/src/composables/pixi/`) against synthetic scenarios — see
 `frontend/README.md` for what it shows and how to read it. `/dev/shellshuffle-harness` drives the
-canvas-owning child directly (no mount-race to worry about there); `/dev/marblemania-harness`
-mounts the real `HostView.vue` and drives it through the same prop-setting path `update()` uses,
-which is what makes it able to catch mount-timing/data-race bugs a shortcut into the child would
-hide. Use these to manually re-verify `shellShuffle`/`marbleMania` after touching either one.
+canvas-owning child directly (no mount-race to worry about there); the others mount the real
+`HostView.vue` and drive it through the same prop-setting path `update()` uses, which is what
+makes them able to catch mount-timing/data-race bugs a shortcut into the child would hide. They
+feed already-parsed plain objects, so the `*Processor.ts` FlatBuffer decode layer is **not**
+exercised — changes there need a real backend. Use these to manually re-verify a canvas minigame
+after touching it.
 
 **Schema regeneration** (required after any `.fbs` change — errors from stale generated code are
 cryptic):
@@ -266,8 +308,13 @@ proxy.
 
 ### Testing
 
-- Frontend: Cypress is scaffolded (`npm run test:unit:dev`, `npm run test:e2e:dev`) but no tests
-  are written yet
+- CI (`.github/workflows/frontend-checks.yml`, on PRs to `main`/`staging`) runs the frontend
+  `type-check`, `lint:check` and `format:check`, plus `npm run check:minigames` (backend ↔
+  frontend minigame name coupling, `scripts/check-minigame-names.mjs`) — run the same commands
+  locally before pushing
+- Frontend: no automated tests. The `test:*` npm scripts still invoke Cypress, but it isn't
+  installed and no tests exist — dead scaffolding, tracked for removal in
+  `docs/frontend-infrastructure-plan.md` (Phase D)
 - Backend: Doctest is a Conan dependency but its CMake test target is fully commented out — there
   is currently no backend test suite to run
 
@@ -280,20 +327,30 @@ proxy.
 `client_repository.h/cpp` · orchestrator `backend/src/game.h/cpp` · state base
 `backend/src/game_state.h/cpp` · minigame base `backend/src/minigames/minigame.h/cpp` · timers
 `backend/src/util/thread_timer.h` · time macros `backend/src/util/defines.h` · globals
-`backend/src/util/globals.h` · generated header `backend/src/flatbuffer/messageClass_generated.h`
+`backend/src/util/globals.h` · outbound message builders
+`backend/src/util/flatbuffer/flatbuffer_message_builder.h/cpp` · shared typedefs
+`backend/src/util/typedefs.h` · per-socket data `backend/src/util/socketdata.h` · minigame
+settings/enable keys `backend/src/partyprep/party_settings.cpp` · generated header
+`backend/src/flatbuffer/messageClass_generated.h`
 
 **Frontend**: root `frontend/src/App.vue` · bootstrap `frontend/src/main.ts` · WS store
 `frontend/src/stores/confettiStore.ts` · view state `frontend/src/stores/viewStore.ts` · router
 `frontend/src/router/index.ts` · minigame loader `frontend/src/components/GameManager.vue` ·
 FlatBuffer barrel `frontend/src/flatbuffers/messageClass.ts` · message builder
 `frontend/src/util/flatbufferMessageBuilder.ts` · joystick builder
-`frontend/src/util/joystickMessageBuilder.ts`
+`frontend/src/util/joystickMessageBuilder.ts` · payload readers `frontend/src/util/readPayload.ts` ·
+minigame view contract `frontend/src/components/MinigameView.ts` · theme colors
+`frontend/src/stores/colorStore.ts` · global CSS `frontend/src/assets/main.css` · mobile detection
+`frontend/src/util/detectmobilebrowser.ts` · player-count bounds
+`frontend/src/components/partyManagment/minigamePlayerBounds.ts`
 
 **Schemas**: builder `schemes/builder.sh` · protocol payloads `schemes/payloadtypes/` · minigame
-payloads `schemes/minigamedata/`
+payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
+`schemes/payloadtypes/MiniGamePayloadType.fbs`
 
 **Infra**: nginx `nginx/default.conf` · dev compose `docker-compose-dev.yml` · prod compose
-`docker-compose.yml`
+`docker-compose.yml` · CI `.github/workflows/frontend-checks.yml` · name-coupling check
+`scripts/check-minigame-names.mjs`
 
 ---
 
@@ -301,14 +358,24 @@ payloads `schemes/minigamedata/`
 
 - Always rebuild schemas after `.fbs` changes — stale generated code produces cryptic errors
 - New minigames must be pushed into `Game::add_minigames()` in `game.cpp` — creating the class
-  isn't enough to make it appear in the queue
+  isn't enough to make it appear in the queue. The `IsMiniGameEnabled("...")` key there is the
+  **snake_case backend folder name** (`"shell_shuffle"`), not the camelCase name: the host's
+  settings toggles are built by listing `backend/src/minigames/` at runtime, and an unknown key
+  returns false, so a wrong key silently never queues the game
+- A file named `disabled` inside a `backend/src/minigames/{game}/` folder hides that game from the
+  settings everywhere except localhost (`party_settings.cpp`)
+- A game whose player limits differ from the default (min 1, max unlimited) needs a matching entry
+  in `frontend/src/components/partyManagment/minigamePlayerBounds.ts`, keyed by the snake_case
+  folder name — it must mirror the backend's `min_players`/`max_players`
 - `get_camel_case_name()` (backend) must exactly match the frontend component directory name and
-  the string used in `send_minigame_introduction()`/message builders — mismatches silently fail to
-  route
+  `camelCase(folder name)` — mismatches silently fail to route. Build payloads with
+  `builder.CreateString(get_camel_case_name())`, never a hardcoded copy of the string.
+  `npm run check:minigames` (and CI) catches all of these
 - Timer callbacks run on background threads, not the uWS event loop — send through
   `party->send_gamestate()`/`send_message()`, which defer internally, rather than sending directly
 - FlatBuffer strings/vectors must be created before the table that references them
-- `Number()` every FlatBuffer bigint, `decodeURI()` every FlatBuffer string, on the frontend
+- `Number()` every FlatBuffer bigint, `decodeURI(x.name() || '')` every FlatBuffer string, and
+  read unions via `readPayload`/`readUnion`, on the frontend
 - Never hardcode `GameStateType`/`MessageType` integer values — they depend on filesystem
   traversal order in `builder.sh`
 - `GameManager.vue` needs no edits when adding a minigame — routing is automatic dynamic import,

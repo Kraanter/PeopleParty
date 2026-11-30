@@ -1,6 +1,7 @@
 #include "wander.h"
 
 #include <cmath>
+#include <cstdlib>
 
 Wander::Wander() {
     wander_radius = 0.1f;

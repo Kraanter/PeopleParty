@@ -467,8 +467,8 @@ watch(
   { immediate: true }
 )
 ;(onMounted(() => {
-  baseRef.value.addEventListener('contextmenu', (e) => e.preventDefault())
-  stickRef.value.addEventListener('contextmenu', (e) => e.preventDefault())
+  baseRef.value?.addEventListener('contextmenu', (e) => e.preventDefault())
+  stickRef.value?.addEventListener('contextmenu', (e) => e.preventDefault())
 }),
   onBeforeUnmount(() => _followStop()))
 </script>

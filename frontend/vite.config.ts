@@ -1,15 +1,36 @@
 import { fileURLToPath, URL } from 'node:url'
 
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import VueDevTools from 'vite-plugin-vue-devtools'
 import { visualizer } from 'rollup-plugin-visualizer'
+
+// Plausible analytics, injected into `vite build` output only so dev page loads aren't
+// counted as peopleparty.nl visits. Must be `async`, not `defer`: deferred scripts run in
+// document order together with module scripts, so a slow or unreachable analytics server
+// would hold back /src/main.ts (and the whole app) until the request times out.
+const plausibleAnalytics = (): Plugin => ({
+  name: 'plausible-analytics',
+  apply: 'build',
+  transformIndexHtml: () => [
+    {
+      tag: 'script',
+      attrs: {
+        async: true,
+        'data-domain': 'peopleparty.nl',
+        src: 'https://plausible.siemgerritsen.nl/js/script.js'
+      },
+      injectTo: 'head'
+    }
+  ]
+})
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [
     vue(),
     VueDevTools(),
+    plausibleAnalytics(),
     // Only runs on `npm run build:analyze` (vite build --mode analyze) so a normal
     // build/CI/Docker run stays untouched.
     ...(mode === 'analyze'
