@@ -192,8 +192,8 @@ defineExpose({
   <template v-else-if="viewState == ViewState.MiniGame">
     <div class="flex flex-col h-full w-full justify-center items-center">
       <div v-if="payloadData.game_phase == 0" class="flex flex-col justify-center items-center">
-        <div v-if="!lockedIn" class="flex flex-col gap-4 w-full h-full justify-center items-center">
-          <div class="flex flex-col justify-center items-center mb-4">
+        <div v-if="!lockedIn" class="flex flex-col h-full w-full justify-center items-center gap-4">
+          <div class="flex flex-col justify-center items-center">
             <div class="text-4xl text-white mb-4">Place Your Marble!</div>
             <div class="text-2xl text-white mb-4">
               Time left: {{ Math.ceil(payloadData.placement_time_left) }}s
@@ -213,12 +213,14 @@ defineExpose({
           />
 
           <!-- Lock in button -->
-          <PartyButton
-            @click="lockPosition"
-            btnClass="mt-4 px-8 py-4 bg-green-600 hover:bg-green-700 text-white text-xl font-bold rounded-lg"
-          >
-            Lock Position!
-          </PartyButton>
+          <div>
+            <PartyButton
+              @click="lockPosition"
+              btnClass="mt-4 px-8 py-4 bg-green-600 hover:bg-green-700 text-white text-xl font-bold rounded-lg"
+            >
+              Lock Position!
+            </PartyButton>
+          </div>
         </div>
         <div v-else class="text-2xl text-white">Your marble is locked in!</div>
       </div>
