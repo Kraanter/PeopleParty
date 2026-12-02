@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import * as flatbuffers from 'flatbuffers'
 import {
+  ConnectionPayloadType,
+  ConnectionState,
   HostPayloadType,
   JoinPayloadType,
   LeaderboardInformationPayload,
@@ -13,14 +15,50 @@ import {
   PartyPrepPayloadType,
   PartyPrepSettingsInformationPayload,
   PartyPrepType,
-  PausePayloadType
+  PausePayloadType,
+  ResumePayloadType
 } from './../flatbuffers/messageClass'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ViewState, useViewStore } from './viewStore'
 import { readUnion } from '@/util/readPayload'
+import {
+  clearSession,
+  loadSession,
+  saveSession,
+  type SessionRole,
+  type StoredSession
+} from '@/util/session'
 
-const baseUrl = `ws${window.location.protocol === 'https:' ? 's' : ''}:${window.location.host}/confetti`
+const baseUrl = `ws${window.location.protocol === 'https:' ? 's' : ''}://${window.location.host}/confetti`
+
+// Application close codes, mirrored from backend/src/util/connection.h
+const CLOSE_PARTY_ENDED = 4000
+const CLOSE_SESSION_EXPIRED = 4001
+const CLOSE_SUPERSEDED = 4002
+// Sent by the host page itself on unload, so a refresh ends the party (only a lost connection
+// is resumed for the host)
+const CLOSE_HOST_LEFT = 4003
+
+// Backoff between resume attempts. The backend keeps a dropped player for 15s (host: 30s), so
+// retry fast; the server ends the attempt loop itself by answering "session expired".
+const RECONNECT_DELAYS_MS = [250, 500, 1000, 2000]
+// The backend sends an empty heartbeat frame every 5s: a socket silent for longer is dead
+const STALE_SOCKET_MS = 12000
+const WATCHDOG_INTERVAL_MS = 2000
+
+/**
+ * `open`: connected (or never connected yet: `idle`). `reconnecting`: the socket dropped and a
+ * resume is being retried. `expired` / `ended` / `superseded`: terminal, the user must act.
+ */
+export type ConnectionStatus = 'idle' | 'open' | 'reconnecting' | 'expired' | 'ended' | 'superseded'
+
+/** Host-only: a player's connection changed (shown as a snackbar). */
+export interface ConnectionNotice {
+  id: number
+  name: string
+  state: ConnectionState
+}
 
 export type Player = {
   name: string
@@ -69,20 +107,139 @@ export const useWebSocketStore = defineStore('websocket', () => {
     minigames: []
   })
 
+  const connectionStatus = ref<ConnectionStatus>('idle')
+  // Incremented on every successful resume after a drop, so the UI can show "Reconnected"
+  const reconnectCount = ref(0)
+  const connectionNotices = ref<ConnectionNotice[]>([])
+  let nextNoticeId = 0
+
+  const role = computed<SessionRole>(() => (isHosting.value ? 'host' : 'player'))
+  // Kept in memory too, so reconnecting works even when sessionStorage is unavailable
+  let session: StoredSession | null = null
+  let pendingJoinRoom = ''
+  let retryAttempt = 0
+  // True between losing an established connection and resuming it (drives "Reconnected")
+  let recovering = false
+  let retryTimer: ReturnType<typeof setTimeout> | undefined
+  let watchdogTimer: ReturnType<typeof setInterval> | undefined
+  let lastFrameAt = 0
+
   function host() {
     if (isConnecting.value) return
     isConnecting.value = true
-    websocket.value = new WebSocket(baseUrl + '/host')
-    websocket.value.binaryType = 'arraybuffer'
-    setUpListeners()
+    openSocket(baseUrl + '/host')
   }
 
   function join(roomId: string, name: string) {
-    websocket.value = new WebSocket(baseUrl + `/join/${roomId}/${name}`)
-    websocket.value.binaryType = 'arraybuffer'
     clientName.value = name
-    setUpListeners()
+    pendingJoinRoom = roomId
+    openSocket(baseUrl + `/join/${roomId}/${name}`)
   }
+
+  /** Resume the session stored for this tab (after a reload). Returns false if there is none. */
+  function resume(): boolean {
+    const stored = session ?? loadSession(role.value)
+    if (!stored) return false
+    session = stored
+    partyCode.value = stored.room
+    clientName.value = stored.name
+    connectionStatus.value = 'reconnecting'
+    reconnectNow()
+    return true
+  }
+
+  /** Forget the session (after a terminal state) and start over from a clean page. */
+  function leaveSession(path: string) {
+    endSession()
+    window.location.assign(path)
+  }
+
+  function endSession() {
+    session = null
+    clearSession(role.value)
+    clearTimeout(retryTimer)
+  }
+
+  function openSocket(url: string) {
+    clearTimeout(retryTimer)
+    discardSocket()
+    const ws = new WebSocket(url)
+    ws.binaryType = 'arraybuffer'
+    websocket.value = ws
+    setUpListeners(ws)
+  }
+
+  // Detach a socket without triggering the reconnect logic in its onclose
+  function discardSocket() {
+    const ws = websocket.value
+    if (!ws) return
+    ws.onopen = null
+    ws.onmessage = null
+    ws.onclose = null
+    if (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN) ws.close()
+    websocket.value = null
+    stopWatchdog()
+  }
+
+  function reconnectNow() {
+    if (!session) return
+    openSocket(`${baseUrl}/resume/${session.room}/${session.token}`)
+  }
+
+  function scheduleReconnect() {
+    connectionStatus.value = 'reconnecting'
+    recovering = true
+    clearTimeout(retryTimer)
+    const delay = RECONNECT_DELAYS_MS[Math.min(retryAttempt, RECONNECT_DELAYS_MS.length - 1)]
+    retryAttempt++
+    retryTimer = setTimeout(reconnectNow, delay)
+  }
+
+  function startWatchdog() {
+    stopWatchdog()
+    watchdogTimer = setInterval(() => {
+      if (Date.now() - lastFrameAt > STALE_SOCKET_MS) dropDeadSocket()
+    }, WATCHDOG_INTERVAL_MS)
+  }
+
+  function stopWatchdog() {
+    clearInterval(watchdogTimer)
+    watchdogTimer = undefined
+  }
+
+  // A socket can look OPEN while the network under it is gone (phone locked, Wi-Fi switch):
+  // don't wait for the browser to notice, resume on a fresh socket right away
+  function dropDeadSocket() {
+    if (!session) return
+    discardSocket()
+    connectionStatus.value = 'reconnecting'
+    recovering = true
+    retryAttempt = 0
+    reconnectNow()
+  }
+
+  function checkConnection() {
+    if (!session) return
+    if (connectionStatus.value !== 'open' && connectionStatus.value !== 'reconnecting') return
+    const ws = websocket.value
+    const dead =
+      !ws ||
+      ws.readyState === WebSocket.CLOSING ||
+      ws.readyState === WebSocket.CLOSED ||
+      (ws.readyState === WebSocket.OPEN && Date.now() - lastFrameAt > STALE_SOCKET_MS)
+    if (dead || connectionStatus.value === 'reconnecting') dropDeadSocket()
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkConnection()
+  })
+  window.addEventListener('online', checkConnection)
+  window.addEventListener('pagehide', () => {
+    const ws = websocket.value
+    if (!isHosting.value || !ws || ws.readyState !== WebSocket.OPEN) return
+    ws.onclose = null
+    ws.close(CLOSE_HOST_LEFT, 'host left')
+  })
 
   function sendMessage(message: Uint8Array): boolean {
     if (websocket.value && websocket.value.readyState === WebSocket.OPEN) {
@@ -93,25 +250,47 @@ export const useWebSocketStore = defineStore('websocket', () => {
     return false
   }
 
-  function setUpListeners() {
-    if (websocket.value) {
-      websocket.value.onopen = () => {
-        isConnecting.value = false
+  function setUpListeners(ws: WebSocket) {
+    ws.onopen = () => {
+      isConnecting.value = false
+      lastFrameAt = Date.now()
+      startWatchdog()
+    }
+
+    ws.onmessage = (event) => {
+      lastFrameAt = Date.now()
+      // The backend's heartbeat is an empty binary frame: it only feeds the watchdog
+      if (!(event.data instanceof ArrayBuffer) || event.data.byteLength === 0) return
+      handleMessage(new Uint8Array(event.data))
+    }
+
+    ws.onclose = (event) => {
+      isConnecting.value = false
+      stopWatchdog()
+      console.log('WebSocket connection closed: ', event.code, event.reason)
+
+      switch (event.code) {
+        case CLOSE_PARTY_ENDED:
+          endSession()
+          connectionStatus.value = 'ended'
+          return
+        case CLOSE_SESSION_EXPIRED:
+          endSession()
+          connectionStatus.value = 'expired'
+          return
+        case CLOSE_SUPERSEDED:
+          // This tab's session was resumed somewhere else; only reclaim it on request
+          connectionStatus.value = 'superseded'
+          return
       }
 
-      websocket.value.onmessage = (event) => {
-        if (event.data == '') return
-        const uintarray = new Uint8Array(event.data)
-        handleMessage(uintarray)
+      if (session) {
+        scheduleReconnect()
+        return
       }
 
-      websocket.value.onclose = (event) => {
-        isConnecting.value = false
-        // set joining to false, maybe need a better error handling for when the connection is closed
-        listeners.value.forEach((listener) => listener(false))
-        console.log('WebSocket connection closed: ', event)
-        if (partyCode.value) location.reload()
-      }
+      // Never got a session (e.g. join rejected): tell the join form it failed
+      listeners.value.forEach((listener) => listener(false))
     }
   }
 
@@ -159,6 +338,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
         const hostPayload = readUnion((t) => receivedMessage.payload(t), HostPayloadType)
         partyCode.value = hostPayload.roomId().toString()
         clientName.value = 'Host'
+        // In memory only: the host resumes after a lost connection, never after a reload
+        session = {
+          room: partyCode.value,
+          token: hostPayload.sessionToken() || '',
+          name: clientName.value
+        }
+        retryAttempt = 0
+        connectionStatus.value = 'open'
         if (isHosting.value) {
           viewStore.setViewState(ViewState.PartyPrep, [])
         }
@@ -167,7 +354,46 @@ export const useWebSocketStore = defineStore('websocket', () => {
       case MessageType.Join: {
         viewStore.setViewState(ViewState.PartyPrep)
         const joinPayload = readUnion((t) => receivedMessage.payload(t), JoinPayloadType)
+        if (joinPayload.success()) {
+          session = {
+            room: pendingJoinRoom,
+            token: joinPayload.sessionToken() || '',
+            name: clientName.value
+          }
+          saveSession('player', session)
+          retryAttempt = 0
+          connectionStatus.value = 'open'
+        }
         listeners.value.forEach((listener) => listener(joinPayload.success()))
+        break
+      }
+      case MessageType.Resume: {
+        const resumePayload = readUnion((t) => receivedMessage.payload(t), ResumePayloadType)
+        if (!resumePayload.success()) {
+          endSession()
+          connectionStatus.value = 'expired'
+          break
+        }
+        partyCode.value = resumePayload.roomId().toString()
+        // Only fill an empty view (page reload): after a short drop the current view is still
+        // valid, and resetting it would remount the running minigame
+        if (viewStore.viewState === ViewState.None) {
+          if (resumePayload.isHost()) viewStore.setViewState(ViewState.PartyPrep, [])
+          else viewStore.setViewState(ViewState.PartyPrep)
+        }
+        if (recovering) reconnectCount.value++
+        recovering = false
+        retryAttempt = 0
+        connectionStatus.value = 'open'
+        break
+      }
+      case MessageType.Connection: {
+        const payload = readUnion((t) => receivedMessage.payload(t), ConnectionPayloadType)
+        connectionNotices.value.push({
+          id: nextNoticeId++,
+          name: decodeURI(payload.name() || ''),
+          state: payload.state()
+        })
         break
       }
       case MessageType.Pause: {
@@ -302,6 +528,11 @@ export const useWebSocketStore = defineStore('websocket', () => {
   return {
     host,
     join,
+    resume,
+    leaveSession,
+    connectionStatus,
+    reconnectCount,
+    connectionNotices,
     sendMessage,
     subscribe,
     partyCode,

@@ -1,6 +1,7 @@
 #ifndef CLIENT_H
 #define CLIENT_H
 #include <uWebSockets/WebSocket.h>
+#include <chrono>
 
 #include "party.h"
 #include "util/typedefs.h"
@@ -15,6 +16,11 @@ class Client {
   bool isHost = false;
   bool isSpectating = true;
   WS* ws;
+  // Reconnect support: a closed socket detaches the client instead of destroying it, so every
+  // Client* held by the game stays valid while the player reconnects via /resume/:room/:token.
+  std::string session_token;
+  bool detached = false;
+  std::chrono::steady_clock::time_point detached_at;
 
  public:
   Client();
@@ -27,5 +33,6 @@ class Client {
 bool operator==(const Client& a, const Client& b);
 std::ostream& operator<<(std::ostream& stream, const Client& client);
 int generate_client_id();
+std::string generate_session_token();
 
 #endif  // CLIENT_H

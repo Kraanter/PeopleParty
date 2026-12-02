@@ -35,6 +35,9 @@ const route = useRoute()
 let unsubscribe: (() => void) | undefined
 
 onMounted(() => {
+  // A reload mid-party resumes the stored session instead of showing the join form
+  if (websocketStore.resume()) return
+
   onChange(0, (route.query.code as string) ?? '')
   if (codeString.value.length === partyCodeLength) {
     nameInput.value?.focus()

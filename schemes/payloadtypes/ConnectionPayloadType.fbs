@@ -1,0 +1,14 @@
+// Sent to the host only, when a player's connection drops, comes back, or the player is
+// removed after the reconnect grace period ran out.
+enum ConnectionState : byte {
+    Disconnected,
+    Reconnected,
+    Left
+}
+
+table ConnectionPayloadType {
+    name: string;
+    state: ConnectionState;
+}
+
+root_type ConnectionPayloadType;

@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { RouterView } from 'vue-router'
 import Background from '@/components/BackgroundComponent.vue'
-import { NConfigProvider, NModalProvider, type GlobalThemeOverrides } from 'naive-ui'
+import {
+  NConfigProvider,
+  NMessageProvider,
+  NModalProvider,
+  type GlobalThemeOverrides
+} from 'naive-ui'
+import ConnectionStatus from '@/components/ConnectionStatus.vue'
 import { useColorStore } from './stores/colorStore'
 import { storeToRefs } from 'pinia'
 
@@ -28,12 +34,15 @@ const themeOverrides: GlobalThemeOverrides = {
 </script>
 <template>
   <n-config-provider :theme-overrides="themeOverrides">
-    <n-modal-provider>
-      <main class="relative w-screen min-h-screen h-screen select-none font-kanit">
-        <RouterView class="absolute z-10 w-full h-full p-2 sm:p-4" />
+    <n-message-provider>
+      <n-modal-provider>
+        <main class="relative w-screen min-h-screen h-screen select-none font-kanit">
+          <RouterView class="absolute z-10 w-full h-full p-2 sm:p-4" />
 
-        <Background class="absolute w-full h-full top-0 left-0"></Background>
-      </main>
-    </n-modal-provider>
+          <Background class="absolute w-full h-full top-0 left-0"></Background>
+        </main>
+        <ConnectionStatus />
+      </n-modal-provider>
+    </n-message-provider>
   </n-config-provider>
 </template>

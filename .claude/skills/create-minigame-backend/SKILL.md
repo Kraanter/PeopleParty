@@ -323,6 +323,11 @@ std::string {GameName}_MiniGame::get_description() { return "Short description s
 ```cpp
 void {GameName}_MiniGame::clients_changed(int client_id, bool joined) { }
 ```
+A dropped player is not removed right away: its socket detaches and its `Client*` stays valid for
+the reconnect grace period, so `clients_changed(id, false)` only fires once that runs out. If the
+game sends one-shot state (an intro or a single question rather than a continuous stream),
+optionally override `void client_resumed(Client* client) override` to resend it to just that
+client after a reconnect — the default is a no-op.
 
 #### pause / resume
 ```cpp

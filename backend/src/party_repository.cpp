@@ -1,6 +1,7 @@
 #include "party_repository.h"
 
 #include "util/globals.h"
+#include "util/connection.h"
 
 PartyRepository::PartyRepository() {}
 
@@ -11,12 +12,14 @@ Party* PartyRepository::CreateParty(bool local_env) {
 }
 
 void PartyRepository::RemoveParty(int party_id) {
-  // remove every client in the party
-  Party* p = &parties[party_id];
+  auto it = parties.find(party_id);
+  if (it == parties.end()) return;
+  Party* p = &it->second;
 
+  // remove every client in the party; still-connected sockets are told the party ended
   std::vector<Client*> clients = p->get_clients();
   for (int i = 0; i < clients.size(); i++) {
-    client_repository.RemoveClient(clients[i]->client_id);
+    client_repository.RemoveClient(clients[i]->client_id, CLOSE_PARTY_ENDED);
   }
 
   parties.erase(party_id);

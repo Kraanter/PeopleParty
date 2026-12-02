@@ -60,8 +60,13 @@ const void Party::send_message(const std::function<bool(Client *)> &expression, 
         }
     }
     for (Client* client : filtered_clients) {
-        server_loop->defer([client, message]() {
-            client->send(message);
+        int client_id = client->client_id;
+        // Re-resolve on the loop thread: the client may have been removed before this runs
+        server_loop->defer([client_id, message]() {
+            Client* target = client_repository.Get(client_id);
+            if (target != nullptr) {
+                target->send(message);
+            }
         });
     }
 }

@@ -7,8 +7,17 @@ import App from './App.vue'
 import router from './router'
 import { isMobile } from '@/util/detectmobilebrowser'
 
-// Make screen not sleep
-navigator?.wakeLock?.request('screen')
+// Keep the screen awake. The browser drops the lock whenever the page is hidden, so request it
+// again each time it becomes visible.
+const requestWakeLock = () => {
+  navigator?.wakeLock?.request('screen').catch(() => {
+    // not allowed right now (e.g. low battery mode); retried on the next visibility change
+  })
+}
+requestWakeLock()
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') requestWakeLock()
+})
 
 // Handle mobile orientation and viewport issues
 const handleOrientationAndViewport = () => {

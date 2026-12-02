@@ -28,7 +28,8 @@ backend/frontend skills can reference the generated `GameStateType_`/`GameStateT
 Client (Vue) → WebSocket → nginx (/confetti/) → Backend (C++) → Party → Game → GameState
 ```
 
-- WebSocket endpoints: `/host` (creates a party) and `/join/:room/:name` (joins an existing one)
+- WebSocket endpoints: `/host` (creates a party), `/join/:room/:name` (joins an existing one) and
+  `/resume/:room/:token` (re-attaches a dropped client — see Connection lifecycle below)
 - Party IDs are 4-digit numeric codes, generated and validated in `party.cpp`/`websocket.cpp`
 - Every message is wrapped in a FlatBuffer `Message` table with a `MessageType` enum + `Payload`
   union
@@ -49,7 +50,27 @@ protected `finished()`. `MiniGame` (`backend/src/minigames/minigame.h`) extends 
 adds its own pure virtuals — see the backend skill for the exact split, it matters when you're
 deciding what to override. `finished()` is already implemented for minigames in `minigame.cpp`: it
 records the leaderboard placement and advances `Game` to the next state — a minigame calls it, it
-doesn't implement it.
+doesn't implement it. Two optional, non-pure hooks also live on `GameState`: `client_resumed
+(Client*)` (resend what a reconnected client needs; default no-op — PartyPrep and Leaderboard
+override it, minigames may) and `set_paused(bool)` (pause + broadcast; implemented by `MiniGame`
+and `Leaderboard`, used by the Pause message and by an automatic pause when the host drops).
+
+### Connection lifecycle
+
+A closed socket **detaches** its `Client` (`ws = nullptr`, `detached = true`) instead of destroying
+it, so every `Client*`/`client_id` a minigame holds stays valid and sends to it are silently
+skipped. Host/Join acks carry a random `session_token`; the frontend keeps it in memory, and for players
+also in sessionStorage (`frontend/src/util/session.ts`) so a player reload resumes, and reconnects through `/resume/:room/:token` with backoff. A
+loop-thread sweep in `websocket.cpp` removes a player after `PLAYER_RECONNECT_GRACE` (15s) and
+destroys the party once the host has been gone `HOST_RECONNECT_GRACE` (30s). That host grace only
+covers a lost connection: a host refresh or closed tab (the page sends close code 4003 on
+`pagehide`; a bare browser unload arrives as 1001) ends the party immediately, and the host
+session is never persisted, so a host reload always starts fresh. Constants, close codes (4000
+party ended, 4001 session expired, 4002 superseded, 4003 host left) and the 5s empty-frame heartbeat
+live in `backend/src/util/connection.h`. The host is sent a `Connection` message when a player
+drops, returns or is removed; `ConnectionStatus.vue` shows these as Naive UI snackbars and the
+client's own reconnecting/terminal states as an overlay. A detached player's name stays reserved
+during the grace period.
 
 ### FlatBuffers schema system
 
@@ -312,9 +333,7 @@ proxy.
   `type-check`, `lint:check` and `format:check`, plus `npm run check:minigames` (backend ↔
   frontend minigame name coupling, `scripts/check-minigame-names.mjs`) — run the same commands
   locally before pushing
-- Frontend: no automated tests. The `test:*` npm scripts still invoke Cypress, but it isn't
-  installed and no tests exist — dead scaffolding, tracked for removal in
-  `docs/frontend-infrastructure-plan.md` (Phase D)
+- Frontend: no automated tests (the unused Cypress scaffolding was removed)
 - Backend: Doctest is a Conan dependency but its CMake test target is fully commented out — there
   is currently no backend test suite to run
 
@@ -329,7 +348,8 @@ proxy.
 `backend/src/util/thread_timer.h` · time macros `backend/src/util/defines.h` · globals
 `backend/src/util/globals.h` · outbound message builders
 `backend/src/util/flatbuffer/flatbuffer_message_builder.h/cpp` · shared typedefs
-`backend/src/util/typedefs.h` · per-socket data `backend/src/util/socketdata.h` · minigame
+`backend/src/util/typedefs.h` · per-socket data `backend/src/util/socketdata.h` · reconnect
+grace/close codes/heartbeat `backend/src/util/connection.h` · minigame
 settings/enable keys `backend/src/partyprep/party_settings.cpp` · generated header
 `backend/src/flatbuffer/messageClass_generated.h`
 
@@ -341,7 +361,8 @@ FlatBuffer barrel `frontend/src/flatbuffers/messageClass.ts` · message builder
 `frontend/src/util/joystickMessageBuilder.ts` · payload readers `frontend/src/util/readPayload.ts` ·
 minigame view contract `frontend/src/components/MinigameView.ts` · theme colors
 `frontend/src/stores/colorStore.ts` · global CSS `frontend/src/assets/main.css` · mobile detection
-`frontend/src/util/detectmobilebrowser.ts` · player-count bounds
+`frontend/src/util/detectmobilebrowser.ts` · resumable session `frontend/src/util/session.ts` ·
+connection overlay/snackbars `frontend/src/components/ConnectionStatus.vue` · player-count bounds
 `frontend/src/components/partyManagment/minigamePlayerBounds.ts`
 
 **Schemas**: builder `schemes/builder.sh` · protocol payloads `schemes/payloadtypes/` · minigame

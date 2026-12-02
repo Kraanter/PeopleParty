@@ -3,6 +3,7 @@
 //
 
 #include "game.h"
+#include "util/flatbuffer/flatbuffer_message_builder.h"
 
 Game::Game(Party* party) {
     this->party = party;
@@ -87,6 +88,22 @@ void Game::clients_changed(int client_id, bool joined) {
     }
 }
 
+void Game::client_resumed(Client* client) {
+    if (current_gamestate == nullptr) return;
+
+    // Always tell a resumed client the real pause state, so a stale "paused" overlay clears
+    client->send(FlatbufferMessageBuilder::buildPauseMessage(current_gamestate->paused));
+    current_gamestate->client_resumed(client);
+}
+
+void Game::host_disconnected() {
+    // Nobody can see the game without the host screen: freeze it. The host resumes it with the
+    // existing Pause/Resume control once reconnected.
+    if (current_gamestate != nullptr) {
+        current_gamestate->set_paused(true);
+    }
+}
+
 int score(int place, int max_score, int players) {
     if (players == 1) return max_score;
     return (max_score / (players - 1)) * (players - place);
@@ -116,8 +133,14 @@ void sort(std::map<const Client*, std::pair<int, int>>& M) {
 void Game::update_leaderboard(std::vector<std::pair<Client *, int>> minigame_result) {
     // TODO: fix with new object
     previous_leaderboard = leaderboard;
+    // A minigame may still hold pointers to players that were removed mid-game; never score those
+    // (it would re-insert a ghost entry keyed by a dangling pointer)
+    std::vector<Client*> current_clients = get_clients();
     for (int i = 1; i <= minigame_result.size(); ++i) {
         Client* client = minigame_result[i - 1].first;
+        if (std::find(current_clients.begin(), current_clients.end(), client) == current_clients.end()) {
+            continue;
+        }
 
         // get the count of other players that share the same placement
         int count = 0;

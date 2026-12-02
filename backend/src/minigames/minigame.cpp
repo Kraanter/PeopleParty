@@ -4,6 +4,7 @@
 
 #include "minigame.h"
 #include "../game.h"
+#include "../util/flatbuffer/flatbuffer_message_builder.h"
 
 MiniGame::MiniGame(Game *game) : GameState(game) {
 }
@@ -31,29 +32,23 @@ void MiniGame::process_input(const Message *payload, Client *from) {
             auto pausePayload = payload->payload_as_PausePayloadType();
             if (pausePayload == nullptr) return;
 
-            if (pausePayload->pause()) {
-                pause();
-            } else {
-                resume();
-            }
-
-            //send to everyone
-            flatbuffers::FlatBufferBuilder builder;
-            auto newPausePayload = CreatePausePayloadType(
-                builder,
-                pausePayload->pause()
-            );
-
-            auto message = CreateMessage(builder, MessageType_Pause, Payload_PausePayloadType, newPausePayload.Union());
-            builder.Finish(message);
-            int size = builder.GetSize();
-
-            uint8_t* buffer = builder.GetBufferPointer();
-            std::string payload_as_string(reinterpret_cast<const char*>(builder.GetBufferPointer()), size);
-
-            game->party->send_message([](Client* client) { return client == client; }, payload_as_string);
+            set_paused(pausePayload->pause());
         }
     }
+}
+
+void MiniGame::set_paused(bool pause) {
+    if (pause != paused) {
+        if (pause) {
+            this->pause();
+        } else {
+            resume();
+        }
+        paused = pause;
+    }
+
+    //send to everyone
+    game->party->send_message([](Client* client) { return true; }, FlatbufferMessageBuilder::buildPauseMessage(pause));
 }
 
 void MiniGame::send_minigame_introduction(const std::string &minigame_name_camel_case, int time_left, const std::string &minigame_name, const std::string &minigame_description) {
