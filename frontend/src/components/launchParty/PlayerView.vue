@@ -25,6 +25,8 @@ import { buildMessage } from '@/util/flatbufferMessageBuilder'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import LightsComponent from './LightsComponent.vue'
 import PartyButton from '@/components/PartyButton.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
@@ -73,7 +75,7 @@ const update = (data: MiniGamePayloadType) => {
   switch (data.gamestatetype()) {
     case GameStateType.LaunchPartyLights: {
       viewState.value = ViewState.MiniGame
-      const lights: LaunchPartyLightsPayload = data.gamestatepayload(new LaunchPartyLightsPayload())
+      const lights = readPayload(data, LaunchPartyLightsPayload)
 
       if (lights.lights() == 4 && !hasSendLag) {
         hasSendLag = true
@@ -87,9 +89,7 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
     case GameStateType.LaunchPartyPlayerTime: {
-      const playerFeedbackPayload: LaunchPartyPlayerTimePayload = data.gamestatepayload(
-        new LaunchPartyPlayerTimePayload()
-      )
+      const playerFeedbackPayload = readPayload(data, LaunchPartyPlayerTimePayload)
 
       playerFeedback.value = {
         reaction_time: Number(playerFeedbackPayload.time())
@@ -98,21 +98,20 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.LaunchPartyResult: {
       viewState.value = ViewState.Results
-      const miniGameResultPayload: LaunchPartyResultPayload = data.gamestatepayload(
-        new LaunchPartyResultPayload()
-      )
+      const miniGameResultPayload = readPayload(data, LaunchPartyResultPayload)
 
       const results: LauncPartyResultPair[] = []
       for (let i = 0; i < miniGameResultPayload.minigameResultsLength(); i++) {
         const result = miniGameResultPayload.minigameResults(i)
+        if (!result) continue
         results.push({
-          player: decodeURI(result.name()) || '',
+          player: decodeURI(result.name() || ''),
           reaction_time: Number(result.reactionTime())
         })
 
         if (result.name() == websocketStore.clientName) {
           personalResult.value = {
-            player: decodeURI(result.name()) || '',
+            player: decodeURI(result.name() || ''),
             reaction_time: Number(result.reactionTime())
           }
         }
@@ -125,9 +124,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -136,7 +133,6 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 const sendPlayerAction = (pressed: boolean) => {
@@ -164,7 +160,7 @@ const sendPlayerAction = (pressed: boolean) => {
 
 defineExpose({
   update
-})
+} satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState == ViewState.Introduction">

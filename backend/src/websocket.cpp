@@ -4,6 +4,7 @@
 #include "util/flatbuffer/flatbuffer_message_builder.h"
 #include "util/globals.h"
 #include "util/socketdata.h"
+#include "util/connection.h"
 
 void send_heart_beats() {
   std::vector<Party*> parties = party_repository.GetParties();
@@ -13,21 +14,101 @@ void send_heart_beats() {
   }
 }
 
+void notify_host(Party *party, const std::string &name, ConnectionState state) {
+  if (party == nullptr) return;
+  party->send_message([](Client *client) { return client->isHost; },
+                      FlatbufferMessageBuilder::buildConnectionMessage(name, state));
+}
+
+// Closes every player socket with CLOSE_PARTY_ENDED and destroys the party
+void end_party(int party_id) {
+  if (!party_repository.contains(party_id)) return;
+  party_repository[party_id]->stop_game();
+  party_repository.RemoveParty(party_id);
+}
+
+// Runs on the uWS loop thread (deferred from sweep_timer). Removes players, and destroys the
+// party of a host, whose socket has been detached for longer than the grace period.
+void sweep_detached_clients() {
+  auto now = std::chrono::steady_clock::now();
+  std::vector<int> expired_players;
+  std::vector<int> expired_parties;
+
+  for (Client *client : client_repository.Find([](Client *c) { return c->detached; })) {
+    auto detached_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - client->detached_at).count();
+    if (client->isHost) {
+      if (detached_ms >= HOST_RECONNECT_GRACE && client->party != nullptr) {
+        expired_parties.push_back(client->party->party_id);
+      }
+    } else if (detached_ms >= PLAYER_RECONNECT_GRACE) {
+      expired_players.push_back(client->client_id);
+    }
+  }
+
+  for (int party_id : expired_parties) {
+    std::cout << "host did not reconnect, removing party " << party_id << std::endl;
+    end_party(party_id);
+  }
+
+  for (int client_id : expired_players) {
+    Client *client = client_repository.Get(client_id);
+    if (client == nullptr) continue;  // already removed with its party
+    notify_host(client->party, client->name, ConnectionState_Left);
+    client_repository.RemoveClient(client_id);
+  }
+}
+
 WebSocket::WebSocket() { 
-  timer.setInterval([this]() { send_heart_beats(); }, 45 SECONDS);
+  timer.setInterval([this]() { send_heart_beats(); }, HEARTBEAT_INTERVAL);
+  sweep_timer.setInterval([]() {
+    if (server_loop != nullptr) server_loop->defer(sweep_detached_clients);
+  }, 1 SECONDS);
   this->init();
 }
 
-void send_host_message(WS *ws) {
-  std::string output = FlatbufferMessageBuilder::buildHostMessage(ws->getUserData()->party_id);
+WebSocket::~WebSocket() {
+  timer.clear();
+  sweep_timer.clear();
+}
 
-  ws->getUserData()->client->send(output);
+void send_host_message(WS *ws) {
+  Client *client = ws->getUserData()->client;
+  client->send(FlatbufferMessageBuilder::buildHostMessage(ws->getUserData()->party_id, client->session_token));
 }
 
 void send_join_message(WS *ws) {
-  std::string output = FlatbufferMessageBuilder::buildJoinMessage();
+  Client *client = ws->getUserData()->client;
+  client->send(FlatbufferMessageBuilder::buildJoinMessage(client->session_token));
+}
 
-  ws->getUserData()->client->send(output);
+// Close handler for every route: keep the client (and every Client* the game holds) alive, just
+// without a socket, so it can be resumed. sweep_detached_clients() removes it after the grace.
+void detach_client(WS *ws, int code) {
+  Client *client = ws->getUserData()->client;
+  if (client == nullptr) return;  // already removed, superseded by a newer socket, or failed resume
+  ws->getUserData()->client = nullptr;
+  if (client->ws != ws) return;
+
+  // The host deliberately left (refresh / closed the tab): end the party now, like before
+  // reconnect support. Only a lost connection gets the reconnect grace period.
+  if (client->isHost && (code == CLOSE_HOST_LEFT || code == CLOSE_GOING_AWAY)) {
+    client->ws = nullptr;
+    std::cout << "host left, removing party " << client->party->party_id << std::endl;
+    end_party(client->party->party_id);
+    return;
+  }
+
+  client->ws = nullptr;
+  client->detached = true;
+  client->detached_at = std::chrono::steady_clock::now();
+
+  if (client->isHost) {
+    if (client->party != nullptr && client->party->game != nullptr) {
+      client->party->game->host_disconnected();
+    }
+  } else {
+    notify_host(client->party, client->name, ConnectionState_Disconnected);
+  }
 }
 
 void process_message(WS *ws, std::string_view message) {
@@ -38,6 +119,9 @@ void process_message(WS *ws, std::string_view message) {
   //   std::cout << "Message verification failed" << std::endl;
   //   return;
   // }
+
+  if (ws->getUserData()->client == nullptr) return;
+  if (!party_repository.contains(ws->getUserData()->party_id)) return;
 
   Game* targetGame = party_repository[ws->getUserData()->party_id]->game;
   if (targetGame == nullptr) {
@@ -63,6 +147,7 @@ void WebSocket::init() {
       .ws<SocketData>(
           "/join/:room/:name",
           {/* Handlers */
+           .idleTimeout = SOCKET_IDLE_TIMEOUT_SECONDS,
            .upgrade =
                [](auto *res, uWS::HttpRequest *req, auto *context) {
                 std::cout << "connection started with join" << std::endl;
@@ -102,6 +187,9 @@ void WebSocket::init() {
                  };
 
                  Client *c = client_repository.CreateClient(name, party_repository[party_id]);
+                 // Detached until .open attaches the socket, so an aborted upgrade gets swept
+                 c->detached = true;
+                 c->detached_at = std::chrono::steady_clock::now();
 
                  res->template upgrade<SocketData>(
                      {.client = c, .party_id = party_id},
@@ -111,7 +199,10 @@ void WebSocket::init() {
                },
            .open =
                [](auto *ws) {
-                 ws->getUserData()->client->ws = ws;
+                 // open runs synchronously inside upgrade(), so the client created there still exists
+                 Client *client = ws->getUserData()->client;
+                 client->ws = ws;
+                 client->detached = false;
                  send_join_message(ws);
                },
            .message =
@@ -119,13 +210,13 @@ void WebSocket::init() {
                  process_message(ws, message);
                },
            .close =
-               [](auto *ws, int /*code*/, std::string_view /*message*/) {
-                 ws->getUserData()->client->ws == nullptr;
-                 client_repository.RemoveClient(ws->getUserData()->client->client_id);
+               [](auto *ws, int code, std::string_view /*message*/) {
+                 detach_client(ws, code);
                }})
       .ws<SocketData>(
           "/host",
           {/* Handlers */
+           .idleTimeout = SOCKET_IDLE_TIMEOUT_SECONDS,
            .upgrade =
                [](auto *res, uWS::HttpRequest * req, auto *context) {
                  // 'req->getHeader("host")' outputs on local 'localhost:localhost:5173'
@@ -155,9 +246,84 @@ void WebSocket::init() {
                  process_message(ws, message);
                },
            .close =
-               [](auto *ws, int /*code*/, std::string_view /*message*/) {
-                ws->getUserData()->client->party->stop_game();
-                party_repository.RemoveParty(ws->getUserData()->party_id);
+               [](auto *ws, int code, std::string_view /*message*/) {
+                 // A lost connection keeps the party for HOST_RECONNECT_GRACE; a deliberate leave ends it
+                 detach_client(ws, code);
+               }})
+      .ws<SocketData>(
+          "/resume/:room/:token",
+          {/* Handlers */
+           .idleTimeout = SOCKET_IDLE_TIMEOUT_SECONDS,
+           .upgrade =
+               [](auto *res, uWS::HttpRequest *req, auto *context) {
+                 std::string room = std::string(req->getParameter("room"));
+                 std::string token = std::string(req->getParameter("token"));
+
+                 if (!is_numeric(room) || room.size() > 6 || token.empty()) {
+                   res->writeStatus("400");
+                   res->write("Invalid parameters");
+                   res->end();
+                   return;
+                 }
+
+                 int party_id = std::stoi(room);
+                 Client *match = nullptr;
+                 if (party_repository.contains(party_id)) {
+                   for (Client *client : party_repository[party_id]->get_clients()) {
+                     if (client->session_token == token) {
+                       match = client;
+                       break;
+                     }
+                   }
+                 }
+
+                 // A half-open socket can still be attached (e.g. the phone switched networks):
+                 // the new connection wins, the old one is told it was superseded
+                 if (match != nullptr && match->ws != nullptr) {
+                   WS *old_ws = match->ws;
+                   match->ws = nullptr;
+                   old_ws->getUserData()->client = nullptr;
+                   old_ws->end(CLOSE_SUPERSEDED);
+                 }
+
+                 // Always upgrade, so a failed resume can be answered with a clear close code
+                 // instead of an opaque failed handshake
+                 res->template upgrade<SocketData>(
+                     {.client = match, .party_id = party_id},
+                     req->getHeader("sec-websocket-key"),
+                     req->getHeader("sec-websocket-protocol"),
+                     req->getHeader("sec-websocket-extensions"), context);
+               },
+           .open =
+               [](auto *ws) {
+                 Client *client = ws->getUserData()->client;
+                 // open runs synchronously inside upgrade(); null means the token matched nobody
+                 if (client == nullptr) {
+                   ws->getUserData()->client = nullptr;
+                   ws->send(FlatbufferMessageBuilder::buildResumeMessage(false, ws->getUserData()->party_id, false, ""), uWS::BINARY);
+                   ws->end(CLOSE_SESSION_EXPIRED);
+                   return;
+                 }
+
+                 client->ws = ws;
+                 client->detached = false;
+                 std::cout << "client resumed: " << client->name << std::endl;
+
+                 client->send(FlatbufferMessageBuilder::buildResumeMessage(true, client->party->party_id, client->isHost, client->name));
+                 if (client->party->game != nullptr) {
+                   client->party->game->client_resumed(client);
+                 }
+                 if (!client->isHost) {
+                   notify_host(client->party, client->name, ConnectionState_Reconnected);
+                 }
+               },
+           .message =
+               [](auto *ws, std::string_view message, uWS::OpCode opCode) {
+                 process_message(ws, message);
+               },
+           .close =
+               [](auto *ws, int code, std::string_view /*message*/) {
+                 detach_client(ws, code);
                }})
       .listen(7899,
               [](auto *listen_socket) {

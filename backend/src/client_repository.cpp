@@ -15,17 +15,30 @@ Client* ClientRepository::CreateClient(const std::string name,
   return &clients[client.client_id];
 }
 
-void ClientRepository::RemoveClient(int client_id) {
-    Party* p = clients[client_id].party;
-    if (clients[client_id].ws != nullptr) {
-        clients[client_id].ws->close();
+void ClientRepository::RemoveClient(int client_id, int close_code) {
+    auto it = clients.find(client_id);
+    if (it == clients.end()) return;
+    Client& client = it->second;
+
+    if (client.ws != nullptr) {
+        // Unlink the socket first so its close handler (run synchronously by end()) ignores it
+        WS* ws = client.ws;
+        client.ws = nullptr;
+        ws->getUserData()->client = nullptr;
+        ws->end(close_code);
     }
-    if (p != nullptr && p->get_clients().size() > 1) {
-        clients.erase(client_id);
-        p->clients_changed(client_id, false);
-        return;
+
+    // Notify while the client still exists, so the game can still resolve it (leaderboard cleanup)
+    if (client.party != nullptr) {
+        client.party->clients_changed(client_id, false);
     }
     clients.erase(client_id);
+}
+
+Client* ClientRepository::Get(int client_id) {
+    auto it = clients.find(client_id);
+    if (it == clients.end()) return nullptr;
+    return &it->second;
 }
 
 bool ClientRepository::contains(int client_id) {

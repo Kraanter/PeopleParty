@@ -2,6 +2,7 @@
 // Created by itssiem on 5/31/24.
 //
 
+#include <algorithm>
 #include <random>
 #include "business_bailout_minigame.h"
 #include "../../game.h"
@@ -147,15 +148,22 @@ void BusinessBailout_Minigame::update_value() {
 }
 
 void BusinessBailout_Minigame::update(int delta_time) {
-    if (time >= minigame_time) {
-        minigame_timer.clear();
-        start_result();
+    // Sub-step instead of shortening the timer interval: the single 100ms timer keeps running,
+    // and every path point is still sent, so the host graph keeps its full detail when sped up.
+    int steps = speed_multiplier;
+    for (int step = 0; step < steps; step++) {
+        if (time >= minigame_time) {
+            minigame_timer.clear();
+            start_result();
+            return;
+        }
+        time += delta_time;
+
+        update_value();
+
+        send_host_data();
     }
-    time += delta_time;
 
-    update_value();
-
-    send_host_data();
     for (auto player: players) {
         if (player_bail_values[player] == 0) {
             send_player_data(player);
@@ -171,7 +179,7 @@ void BusinessBailout_Minigame::send_host_data() {
         player_bailout_buffer.push_back(CreatePlayerBailout(builder, name, bail_value, player_bail_times[player]));
     }
     auto player_bailouts = builder.CreateVector(player_bailout_buffer);
-    auto payload = CreateBusinessBailoutHostPayload(builder, value, time, player_bailouts);
+    auto payload = CreateBusinessBailoutHostPayload(builder, value, time, player_bailouts, speed_multiplier);
 
     auto miniGame = builder.CreateString(get_camel_case_name());
     auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_BusinessBailoutHost,
@@ -213,10 +221,21 @@ std::vector<std::pair<Client *, int>> BusinessBailout_Minigame::getMinigameResul
 
 void BusinessBailout_Minigame::process_input(const MiniGamePayloadType *payload, Client *from) {
     switch(payload->gamestatetype()) {
-        case GameStateType_BusinessBailoutPlayerInput:
+        case GameStateType_BusinessBailoutPlayerInput: {
+            // A player can only bail once
+            if (player_bail_values[from] != 0) break;
+
             player_bail_values[from] = value;
             player_bail_times[from] = time;
             send_player_data(from);
+
+            bool everyone_bailed = !players.empty() && std::all_of(players.begin(), players.end(), [&](Client *player) {
+                return player_bail_values[player] != 0;
+            });
+            if (everyone_bailed) {
+                speed_multiplier = all_bailed_speed_multiplier;
+            }
             break;
+        }
     }
 }

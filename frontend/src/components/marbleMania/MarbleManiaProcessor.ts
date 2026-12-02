@@ -1,12 +1,12 @@
-import type { MiniGamePayloadType } from "@/flatbuffers/mini-game-payload-type"
+import type { MiniGamePayloadType } from '@/flatbuffers/mini-game-payload-type'
 
 // NEW schema imports — adjust paths to your generated files
-import { MarbleManiaHostPayload } from "@/flatbuffers/marble-mania-host-payload"
-import { FBEntityType } from "@/flatbuffers/fbentity-type"
-import { FBShape } from "@/flatbuffers/fbshape"
-import { FBCircle } from "@/flatbuffers/fbcircle"
-import { FBRect } from "@/flatbuffers/fbrect"
-import { FBPoly } from "@/flatbuffers/fbpoly"
+import { MarbleManiaHostPayload } from '@/flatbuffers/marble-mania-host-payload'
+import { FBEntityType } from '@/flatbuffers/fbentity-type'
+import { FBShape } from '@/flatbuffers/fbshape'
+import { FBCircle } from '@/flatbuffers/fbcircle'
+import { FBRect } from '@/flatbuffers/fbrect'
+import { FBPoly } from '@/flatbuffers/fbpoly'
 // end new schema imports
 
 import type {
@@ -16,13 +16,14 @@ import type {
   MarbleManiaResult,
   MarbleManiaResultPair,
   MMShape
-} from "./MarbleManiaModels"
+} from './MarbleManiaModels'
 
-import { MarbleManiaResultPayload } from "@/flatbuffers/marble-mania-result-payload"
-import { MarbleManiaPlayerPayload } from "@/flatbuffers/marble-mania-player-payload"
+import { MarbleManiaResultPayload } from '@/flatbuffers/marble-mania-result-payload'
+import { MarbleManiaPlayerPayload } from '@/flatbuffers/marble-mania-player-payload'
+import { readPayload, readUnion } from '@/util/readPayload'
 
 export function parseMarbleManiaHostPayload(data: MiniGamePayloadType): MarbleManiaData {
-  const payload = data.gamestatepayload(new MarbleManiaHostPayload())
+  const payload = readPayload(data, MarbleManiaHostPayload)
 
   const entities: MarbleManiaEntity[] = []
   for (let i = 0; i < payload.entitiesLength(); i++) {
@@ -30,8 +31,7 @@ export function parseMarbleManiaHostPayload(data: MiniGamePayloadType): MarbleMa
 
     // type
     const typeEnum = e.type()
-    const type: MarbleManiaEntity["type"] =
-      typeEnum === FBEntityType.Marble ? "marble" : "obstacle"
+    const type: MarbleManiaEntity['type'] = typeEnum === FBEntityType.Marble ? 'marble' : 'obstacle'
 
     // center position
     const posObj = e.pos()!
@@ -41,23 +41,23 @@ export function parseMarbleManiaHostPayload(data: MiniGamePayloadType): MarbleMa
     let shape: MMShape | null = null
     switch (e.shapeType()) {
       case FBShape.FBCircle: {
-        const c = e.shape(new FBCircle())!
-        shape = { kind: "circle", radius: c.radius() }
+        const c = readUnion((t) => e.shape(t), FBCircle)
+        shape = { kind: 'circle', radius: c.radius() }
         break
       }
       case FBShape.FBRect: {
-        const r = e.shape(new FBRect())!
-        shape = { kind: "rect", width: r.width(), height: r.height() }
+        const r = readUnion((t) => e.shape(t), FBRect)
+        shape = { kind: 'rect', width: r.width(), height: r.height() }
         break
       }
       case FBShape.FBPoly: {
-        const p = e.shape(new FBPoly())!
+        const p = readUnion((t) => e.shape(t), FBPoly)
         const verts: { x: number; y: number }[] = []
         for (let vi = 0; vi < p.verticesLength(); vi++) {
           const v = p.vertices(vi)!
           verts.push({ x: v.x(), y: v.y() })
         }
-        shape = { kind: "poly", vertices: verts }
+        shape = { kind: 'poly', vertices: verts }
         break
       }
       default:
@@ -66,13 +66,13 @@ export function parseMarbleManiaHostPayload(data: MiniGamePayloadType): MarbleMa
     }
 
     entities.push({
-      id: e.id(),
+      id: e.id() || '',
       type,
       pos,
       rotation: e.rotation(),
       finished: e.finished(),
       player_name: e.playerName() ? decodeURI(e.playerName()!) : undefined,
-      shape: shape!,
+      shape: shape!
     })
   }
 
@@ -90,10 +90,10 @@ export function parseMarbleManiaHostPayload(data: MiniGamePayloadType): MarbleMa
 }
 
 export function parseMarbleManiaPlayerPayload(data: MiniGamePayloadType): MarbleManiaPlayerData {
-  const payload: MarbleManiaPlayerPayload = data.gamestatepayload(new MarbleManiaPlayerPayload())
+  const payload = readPayload(data, MarbleManiaPlayerPayload)
 
   return {
-    id: payload.id(),
+    id: payload.id() || '',
     game_phase: payload.gamePhase(),
     placement_time_left: payload.placementTimeLeft(),
     y_pos: payload.yPos(),
@@ -102,15 +102,17 @@ export function parseMarbleManiaPlayerPayload(data: MiniGamePayloadType): Marble
 }
 
 export function parseMarbleManiaResultPayload(data: MiniGamePayloadType): MarbleManiaResult {
-  const payload: MarbleManiaResultPayload = data.gamestatepayload(new MarbleManiaResultPayload())
+  const payload = readPayload(data, MarbleManiaResultPayload)
 
   const results: MarbleManiaResultPair[] = []
   for (let i = 0; i < payload.resultsLength(); i++) {
+    const result = payload.results(i)
+    if (!result) continue
     results.push({
-      name: decodeURI(payload.results(i)!.name()),
-      placement: payload.results(i)!.placement(),
-      time_to_finish: payload.results(i)!.timeToFinish(),
-      has_finished: payload.results(i)!.hasFinished()
+      name: decodeURI(result.name() || ''),
+      placement: result.placement(),
+      time_to_finish: result.timeToFinish(),
+      has_finished: result.hasFinished()
     })
   }
 

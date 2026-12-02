@@ -7,9 +7,11 @@
 class WebSocket {
 public:
   WebSocket();
+  ~WebSocket();
   void init();
 private:
   ThreadTimer timer;
+  ThreadTimer sweep_timer;
 };
 
 #endif  // WEBSOCKET_H

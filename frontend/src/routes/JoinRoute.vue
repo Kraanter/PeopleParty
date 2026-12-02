@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, watch, watchEffect } from 'vue'
+import { computed, onMounted, onUnmounted, watch, watchEffect } from 'vue'
 import { NCard, NInput, NButton, NH1, NCollapseTransition } from 'naive-ui'
 import { ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -32,13 +32,18 @@ const joined = ref(false)
 
 const route = useRoute()
 
+let unsubscribe: (() => void) | undefined
+
 onMounted(() => {
+  // A reload mid-party resumes the stored session instead of showing the join form
+  if (websocketStore.resume()) return
+
   onChange(0, (route.query.code as string) ?? '')
   if (codeString.value.length === partyCodeLength) {
     nameInput.value?.focus()
   }
 
-  const unsubscribe = websocketStore.subscribe((success: boolean) => {
+  unsubscribe = websocketStore.subscribe((success: boolean) => {
     if (success) {
       partyCode.value = codeString.value
       joinPromise.value = undefined
@@ -49,10 +54,10 @@ onMounted(() => {
       error.value = 'Failed to join party. Please check the code or try a different name.'
     }
   })
-
-  // Unsubscribe when component is unmounted
-  return unsubscribe
 })
+
+// A cleanup function returned from onMounted is ignored by Vue, so unsubscribe explicitly
+onUnmounted(() => unsubscribe?.())
 
 const getCodeString = () => code.value?.join('') ?? ''
 
@@ -280,7 +285,9 @@ const join = () => {
       </n-card>
 
       <div class="grid grid-cols-4 justify-between w-full bottom-0 m-auto mb-14">
-        <router-link to="/releases" class="flex underline" target="_blank">{{ releasesStore.versionNumber }}</router-link>
+        <router-link to="/releases" class="flex underline" target="_blank">{{
+          releasesStore.versionNumber
+        }}</router-link>
         <div class="flex col-span-2 justify-center items-center">
           <router-link v-if="!(joining || joined)" to="/host" class="underline">
             Host your own party!

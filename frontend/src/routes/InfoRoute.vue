@@ -5,7 +5,7 @@ import { onMounted, ref } from 'vue'
 import { NCarousel, NText, NH1 } from 'naive-ui'
 import { useReleasesStore } from '@/stores/releasesStore'
 import router from '@/router'
-import { format } from 'date-fns';
+import { format } from 'date-fns'
 
 const releasesStore = useReleasesStore()
 
@@ -40,12 +40,21 @@ onMounted(() => {
         </div>
     </div>-->
   <div class="container flex flex-col items-center overflow-y-auto">
-    <div class="absolute size-96" style="right: 8%; top: 40%; transform: rotate(10deg);">
-      <img src="/assets/update-sticker.svg" class="absolute mt-2" style="z-index: -10; transform: rotate(-8deg);" />
+    <div class="absolute size-96" style="right: 8%; top: 40%; transform: rotate(10deg)">
+      <img
+        src="/assets/update-sticker.svg"
+        class="absolute mt-2"
+        style="z-index: -10; transform: rotate(-8deg)"
+      />
       <div class="flex flex-col justify-center items-center mt-28">
         <div>
           <span class="text text-4xl">
-            <router-link v-if="releasesStore.releases[0].date" to="/releases" class="underline text text-white font-bold" target="_blank">
+            <router-link
+              v-if="releasesStore.releases[0].date"
+              to="/releases"
+              class="underline text text-white font-bold"
+              target="_blank"
+            >
               New version!
             </router-link>
           </span>
@@ -101,7 +110,7 @@ onMounted(() => {
           </n-text>
         </n-h1>
         <div class="flex flex-col items-center mb-4">
-          <img :class="isMobile() ? 'w-full' : 'w-1/2'" src="assets/devices.png" />
+          <img :class="isMobile() ? 'w-full' : 'w-1/2'" src="/assets/devices.png" />
         </div>
         <div>
           People Party is easy to play and requires no special skills or equipment. Simply create a
@@ -127,11 +136,11 @@ onMounted(() => {
             :style="{ width: isMobile() ? '100%' : '50%' }"
             class="mb-4 rounded-xl"
           >
-            <img class="carousel-img" src="assets/games/crazyCounting/crazyCountingLogo.svg" />
-            <img class="carousel-img" src="assets/games/memoryMixer/memoryMixerLogo.svg" />
-            <img class="carousel-img" src="assets/games/businessBailout/businessBailoutLogo.svg" />
-            <img class="carousel-img" src="assets/games/launchParty/launchPartyLogo.svg" />
-            <img class="carousel-img" src="assets/games/rpsBracket/rpsBracketLogo.svg" />
+            <img class="carousel-img" src="/assets/games/crazyCounting/crazyCountingLogo.svg" />
+            <img class="carousel-img" src="/assets/games/memoryMixer/memoryMixerLogo.svg" />
+            <img class="carousel-img" src="/assets/games/businessBailout/businessBailoutLogo.svg" />
+            <img class="carousel-img" src="/assets/games/launchParty/launchPartyLogo.svg" />
+            <img class="carousel-img" src="/assets/games/rpsBracket/rpsBracketLogo.svg" />
           </n-carousel>
         </div>
         <div>
@@ -187,7 +196,9 @@ onMounted(() => {
         </div>
       </div>
 
-      <router-link to="/releases" class="flex underline">{{ releasesStore.versionNumber }}</router-link>
+      <router-link to="/releases" class="flex underline">{{
+        releasesStore.versionNumber
+      }}</router-link>
     </div>
   </div>
 </template>

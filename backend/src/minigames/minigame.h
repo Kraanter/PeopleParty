@@ -22,6 +22,7 @@ public:
     virtual void resume() = 0;
     virtual std::vector<std::pair<Client *, int>> getMinigameResult() = 0; // first is client, second is placement
     void start();
+    void set_paused(bool pause) override;
 public:
     virtual std::string get_display_name() = 0;
     virtual std::string get_camel_case_name() = 0;

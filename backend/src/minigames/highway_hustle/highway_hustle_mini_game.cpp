@@ -1,5 +1,7 @@
 #include "highway_hustle_mini_game.h"
 
+#include <algorithm>
+
 HighwayHustle_MiniGame::HighwayHustle_MiniGame(Game *game) : MiniGame(game) {
     map = new HighwayHustle_Map(750, 480);
 
@@ -149,7 +151,8 @@ void HighwayHustle_MiniGame::send_host_update()
 void HighwayHustle_MiniGame::send_player_update(Client *client, Moving_Entity *entity) {
     flatbuffers::FlatBufferBuilder builder;
     // Encode payload to binary
-    int score = entity->is_dead ? entity->final_score : map->getDistanceTravelled();
+    // Always send the display score (distance / 10), the same unit as final_score
+    int score = entity->is_dead ? entity->final_score : std::max(0, map->getDistanceTravelled() / 10);
     auto payload = CreateHighwayHustlePlayerPayload(builder, score, entity->is_dead, entity->car_type);
 
     auto miniGame = builder.CreateString(get_camel_case_name());

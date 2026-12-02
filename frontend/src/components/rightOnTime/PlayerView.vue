@@ -9,7 +9,7 @@ import {
   MiniGameIntroductionPayload,
   MiniGamePayloadType,
   Payload,
-  RightOnTimePayload,
+  RightOnTimePayload
 } from '@/flatbuffers/messageClass'
 import { type RightOnTimeData, type RightOnTimeResults } from './RightOnTimeModels'
 import * as flatbuffers from 'flatbuffers'
@@ -17,6 +17,8 @@ import { buildMessage } from '@/util/flatbufferMessageBuilder'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { parseRightOnTimePayload, parseRightOnTimeResults } from './RightOnTimeProcessor'
 import { NScrollbar, NCard } from 'naive-ui'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
@@ -49,8 +51,16 @@ const payloadData = ref<RightOnTimeData>({
   submitted: []
 })
 
+// Local lock so a tap can never be reverted by a broadcast that was computed
+// before the server processed it (see confettiStore's 100ms broadcast cadence).
+const hasSubmittedLocally = ref(false)
+const submittedRound = ref(0)
+
 const submitted = computed(() => {
-  return payloadData.value.submitted.includes(websocketStore.clientName)
+  return (
+    payloadData.value.submitted.includes(websocketStore.clientName) ||
+    (hasSubmittedLocally.value && submittedRound.value === payloadData.value.round)
+  )
 })
 
 const roundResultTime = ref<number>(0)
@@ -65,12 +75,17 @@ const update = (data: MiniGamePayloadType) => {
     case GameStateType.RightOnTime: {
       viewState.value = ViewState.MiniGame
 
-      payloadData.value = parseRightOnTimePayload(data)
+      const incoming = parseRightOnTimePayload(data)
+      if (incoming.round !== payloadData.value.round) {
+        hasSubmittedLocally.value = false
+      }
+      payloadData.value = incoming
 
       // if not pressed in time, lock the button and say not pressed in time
       if (payloadData.value.time >= payloadData.value.target + 9800) {
         if (roundResultTime.value === 0) {
-          payloadData.value.submitted.push(websocketStore.clientName)
+          hasSubmittedLocally.value = true
+          submittedRound.value = payloadData.value.round
           roundResultTime.value = 0
         }
       }
@@ -84,9 +99,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -95,10 +108,11 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 const sendPlayerAction = () => {
+  if (submitted.value) return
+
   let builder = new flatbuffers.Builder()
 
   let playerInput = RightOnTimePayload.createRightOnTimePayload(
@@ -120,18 +134,25 @@ const sendPlayerAction = () => {
     playerInput
   )
 
-  websocketStore.sendMessage(
+  const sent = websocketStore.sendMessage(
     buildMessage(builder, miniGamePayload, MessageType.MiniGame, Payload.MiniGamePayloadType)
   )
 
-  payloadData.value.submitted.push(websocketStore.clientName)
-  roundResultTime.value = payloadData.value.time
+  if (sent) {
+    hasSubmittedLocally.value = true
+    submittedRound.value = payloadData.value.round
+    roundResultTime.value = payloadData.value.time
+  }
+}
+
+function onTap() {
+  if (submitted.value) return
+  sendPlayerAction()
 }
 
 defineExpose({
   update
-})
-
+} satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState == ViewState.Introduction">
@@ -156,19 +177,37 @@ defineExpose({
           <span class="text-primary text-7xl flex justify-center">{{ payloadData.round }}</span>
         </div>
         <div class="grid grid-rows-1 grid-cols-1">
-          <div class="flex justify-center mt-8 mb-16 relative overflow-visible tems-center h-full w-full">
-            <button :disabled="submitted" @click="sendPlayerAction" class="eject-button">
-              <span v-if="submitted">Locked</span>
-              <span v-else>Submit</span>
-            </button>
+          <div
+            class="flex justify-center mt-8 mb-16 relative overflow-visible tems-center h-full w-full"
+          >
+            <div class="eject-button-hit-area" @click="onTap">
+              <button :disabled="submitted" class="eject-button" tabindex="-1">
+                <span v-if="submitted">Locked</span>
+                <span v-else>Submit</span>
+              </button>
+            </div>
           </div>
         </div>
         <div class="grid grid-rows-2 grid-cols-2 justify-center mt-24">
-          <span class="text-4xl flex justify-center mb-2" :class="{'col-span-2': !submitted}">Target: </span>
+          <span class="text-4xl flex justify-center mb-2" :class="{ 'col-span-2': !submitted }"
+            >Target:
+          </span>
           <span class="text-4xl flex justify-center mb-2" v-if="submitted">Got: </span>
-          <span class="text-primary text-7xl flex justify-center" :class="{'col-span-2': !submitted}">{{ payloadData.target / 1000 }}s</span>
-          <span class="text-primary text-7xl flex justify-center" style="margin-top: -8px;" v-if="submitted">
-            <span class="text-3xl flex flex-col justify-center items-center" v-if="roundResultTime == 0"><span>Not</span><span>pressed</span>(+{{ payloadData.target / 1000 }}s diff)</span>
+          <span
+            class="text-primary text-7xl flex justify-center"
+            :class="{ 'col-span-2': !submitted }"
+            >{{ payloadData.target / 1000 }}s</span
+          >
+          <span
+            class="text-primary text-7xl flex justify-center"
+            style="margin-top: -8px"
+            v-if="submitted"
+          >
+            <span
+              class="text-3xl flex flex-col justify-center items-center"
+              v-if="roundResultTime == 0"
+              ><span>Not</span><span>pressed</span>(+{{ payloadData.target / 1000 }}s diff)</span
+            >
             <span v-else>{{ roundResultTime / 1000 }}s</span>
           </span>
         </div>
@@ -214,6 +253,10 @@ defineExpose({
 </template>
 
 <style scoped>
+.eject-button-hit-area {
+  display: inline-flex;
+}
+
 .eject-button {
   background-color: red;
   color: white;
@@ -230,17 +273,19 @@ defineExpose({
   box-shadow: 0rem 0.4em 0em 0.04em darkred;
   transition:
     box-shadow 0.3s,
-    transform 0.3s !important;
+    transform 0.3s;
+  /* The hit-area wrapper owns the tap; this element only renders visuals, so
+     it can never be the touch target that moves out from under the finger. */
+  pointer-events: none;
 }
 
 .eject-button:disabled {
   background-color: slategray;
-  transform: translateY(0.3em) !important;
-  box-shadow: 0rem 0.1em 0 0.04em black !important;
+  box-shadow: 0rem 0.1em 0 0.04em black;
 }
 
-.eject-button:active:not(:disabled) {
-  transform: translateY(0.3em) !important;
-  box-shadow: 0rem 0.1em 0 0.04em darkred !important;
+.eject-button-hit-area:active .eject-button:not(:disabled) {
+  transform: translateY(0.3em);
+  box-shadow: 0rem 0.1em 0 0.04em darkred;
 }
 </style>

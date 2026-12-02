@@ -14,7 +14,9 @@ watch(value, (newValue, oldValue) => {
 })
 </script>
 <template>
-  <div class="text-[10vw] z-20 text-green-600 font-extrabold font-mono">
+  <!-- cqw/cqh: sized against the host's game-area container (container-type: size), so it
+       shrinks with the game area's height too instead of only following the viewport width -->
+  <div class="text-[length:min(10cqw,16cqh)] z-20 text-green-600 font-extrabold font-mono">
     €
     <n-number-animation show-separator :active="true" :from="fromValue" :to="value" />
   </div>

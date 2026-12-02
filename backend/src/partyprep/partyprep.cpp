@@ -108,3 +108,10 @@ void PartyPrep::update(int delta_time) {
 void PartyPrep::clients_changed(int client_id, bool joined) {
     update(0);
 }
+
+void PartyPrep::client_resumed(Client* client) {
+    update(0);
+    if (client->isHost) {
+        send_host_party_settings();
+    }
+}

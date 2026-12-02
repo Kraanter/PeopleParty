@@ -32,7 +32,8 @@ public:
     void update_player_velocity(Client* player, float x, float y);
     void update_player_event(Client* player, int event_type); // can be stop (0) or start (1), joystick events
     bool check_players_alive();
-    unsigned long getDistanceTravelled() { return distance_travelled; };
+    // int, not unsigned: distance_travelled starts negative (the pre-race countdown)
+    int getDistanceTravelled() { return distance_travelled; };
 private:
     void update_obstacles(unsigned long delta_time);
     void create_obstacle();

@@ -26,6 +26,10 @@ private:
     const int min_duration = 15 SECONDS;
     const int max_duration = 50 SECONDS;
     const int dt = 100 MILLISECONDS;
+    // Once every player has bailed there is nothing left to decide, so the rest of the graph
+    // plays out faster: each update() tick advances this many dt steps.
+    const int all_bailed_speed_multiplier = 2;
+    int speed_multiplier = 1;
     std::vector<double> path;
 public:
     BusinessBailout_Minigame(Game *game);

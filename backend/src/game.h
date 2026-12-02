@@ -21,7 +21,7 @@
 #include "minigames/marble_mania/marble_mania_mini_game.h"
 #include "minigames/unscrambled/unscrambled_mini_game.h"
 #include "minigames/teambased_pong/teambased_pong_minigame.h"
-#include "minigames/shell_game/shell_game_mini_game.h"
+#include "minigames/shell_shuffle/shell_shuffle_mini_game.h"
 #include <queue>
 #include <map>
 #include <algorithm>
@@ -58,6 +58,8 @@ public:
     int getPartyId();
     void process_input(const Message *payload, Client *from);
     void clients_changed(int client_id, bool joined);
+    void client_resumed(Client* client);
+    void host_disconnected();
     const std::vector<Client *> get_clients();
     void update_leaderboard(std::vector<std::pair<Client *, int>> minigame_result); // first is client, second is placement
 private:

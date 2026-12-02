@@ -2,14 +2,22 @@
 import { ref, defineProps, computed } from 'vue'
 import TimeComponent from '../TimeComponent.vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
-import { GameStateType, MiniGameIntroductionPayload, MiniGamePayloadType } from '@/flatbuffers/messageClass'
+import {
+  GameStateType,
+  MiniGameIntroductionPayload,
+  MiniGamePayloadType
+} from '@/flatbuffers/messageClass'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import type { HighwayHustlePlayerData, HighwayHustleResult } from './HighwayHustleModels'
-import { parseHighwayHustlePlayerPayload, parseHighwayHustleResultPayload } from './HighwayHustleProcessor'
-//import Joystick from 'vue-joystick-component'
+import {
+  parseHighwayHustlePlayerPayload,
+  parseHighwayHustleResultPayload
+} from './HighwayHustleProcessor'
 import JoystickComponent from '@/components/shared/JoystickComponent.vue'
 import { getPlayerSprite, getPlayerSpriteDimensions } from './HighwayHustleSpriteMap'
 import { sendPlayerAction, sendPlayerEvent } from '@/util/joystickMessageBuilder'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
@@ -38,7 +46,7 @@ const intro = ref<IntroductionData>({
 const payloadData = ref<HighwayHustlePlayerData>({
   score: 0,
   isDead: false,
-  carType: 0,
+  carType: 0
 })
 
 // minigame results
@@ -60,9 +68,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -73,10 +79,9 @@ const update = (data: MiniGamePayloadType) => {
     case GameStateType.HighwayHustleResult: {
       viewState.value = ViewState.Results
       results.value = parseHighwayHustleResultPayload(data)
-      break;
+      break
     }
   }
-  return []
 }
 
 const move = ({ x, y }: any) => {
@@ -98,8 +103,7 @@ const formatOrdinals = (n: number) => {
 
 defineExpose({
   update
-})
-
+} satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState == ViewState.Introduction">
@@ -119,9 +123,7 @@ defineExpose({
   <template v-else-if="viewState == ViewState.MiniGame">
     <div class="flex flex-col h-full w-full justify-center items-center">
       <div class="flex flex-col justify-center items-center">
-        <div class="text text-3xl mb-2">
-          your car:
-        </div>
+        <div class="text text-3xl mb-2">your car:</div>
         <img
           :src="getPlayerSprite(payloadData.carType)"
           :width="getPlayerSpriteDimensions(payloadData.carType).width * 3"
@@ -129,11 +131,9 @@ defineExpose({
         />
       </div>
       <div class="mt-12 mb-12 flex flex-col justify-center items-center">
-        <div class="text text-2xl">
-          Your score:
-        </div>
+        <div class="text text-2xl">Your score:</div>
         <div class="text text-white text-6xl mt-2 bg-gray-600 p-2 rounded-2xl">
-          {{ Math.round(payloadData.score / 10) < 0 ? 0 : Math.round(payloadData.score / 10) }}
+          {{ Math.max(0, payloadData.score) }}
         </div>
       </div>
       <JoystickComponent
@@ -151,7 +151,10 @@ defineExpose({
     </div>
   </template>
   <template v-else-if="viewState == ViewState.Results">
-    <div v-if="personalResult" class="flex flex-col gap-4 w-full h-full justify-center items-center">
+    <div
+      v-if="personalResult"
+      class="flex flex-col gap-4 w-full h-full justify-center items-center"
+    >
       <div class="flex flex-col justify-center items-center">
         <div class="flex flex-col justify-center items-center">
           <div class="p-6">
@@ -161,17 +164,13 @@ defineExpose({
               :height="getPlayerSpriteDimensions(payloadData.carType).height * 3"
             />
           </div>
-          <div class="text text-3xl mb-2">
-            you got:
-          </div>
+          <div class="text text-3xl mb-2">you got:</div>
           <div class="text text-6xl m-4">
             {{ formatOrdinals(personalResult.placement) }}
           </div>
         </div>
         <div class="mt-12 mb-12 flex flex-col justify-center items-center">
-          <div class="text text-2xl">
-            Your score:
-          </div>
+          <div class="text text-2xl">Your score:</div>
           <div class="text text-white text-6xl mt-4 bg-gray-600 p-2 rounded-2xl">
             {{ Math.round(personalResult.score) }}
           </div>
@@ -181,5 +180,4 @@ defineExpose({
   </template>
 </template>
 
-<style scoped>
-</style>
+<style scoped></style>

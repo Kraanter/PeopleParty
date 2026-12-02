@@ -30,6 +30,8 @@ import { useWebSocketStore } from '@/stores/confettiStore'
 import { buildMessage } from '@/util/flatbufferMessageBuilder'
 import { NCard, NScrollbar } from 'naive-ui'
 import PeoplePartyLogo from '../PeoplePartyLogo.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
@@ -90,29 +92,23 @@ const update = (data: MiniGamePayloadType) => {
   switch (data.gamestatetype()) {
     case GameStateType.MemoryMixerGrid: {
       viewState.value = ViewState.MiniGame
-      const hostEntitiesPayload: MemoryMixerGridPayload = data.gamestatepayload(
-        new MemoryMixerGridPayload()
-      )
+      const hostEntitiesPayload = readPayload(data, MemoryMixerGridPayload)
 
       grid.value = processGrid(hostEntitiesPayload)
-      return null
+      break
     }
     case GameStateType.MemoryMixerRoundResult: {
       viewState.value = ViewState.RoundResults
-      const roundResultPayload: MemoryMixerRoundResultPayload = data.gamestatepayload(
-        new MemoryMixerRoundResultPayload()
-      )
+      const roundResultPayload = readPayload(data, MemoryMixerRoundResultPayload)
 
       roundResult.value = processRoundResult(roundResultPayload)
 
       eliminatedPlayers.value.push(...roundResult.value.wrongNames)
 
-      return roundResultPayload
+      break
     }
     case GameStateType.MemoryMixerPlayerSubmitted: {
-      const playerSumbitted: MemoryMixerPlayerSubmittedPayload = data.gamestatepayload(
-        new MemoryMixerPlayerSubmittedPayload()
-      )
+      const playerSumbitted = readPayload(data, MemoryMixerPlayerSubmittedPayload)
 
       playerSubmitted.value = {
         playerSubmitted: playerSumbitted.submitted(),
@@ -120,32 +116,27 @@ const update = (data: MiniGamePayloadType) => {
         y: playerSumbitted.y()
       }
 
-      return null
+      break
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
         time_left: Number(introPayload.timeLeft())
       }
-      return intro.value
+      break
     }
     case GameStateType.MemoryMixerResult: {
       viewState.value = ViewState.Results
-      const miniGameResultPayload: MemoryMixerResultPayload = data.gamestatepayload(
-        new MemoryMixerResultPayload()
-      )
+      const miniGameResultPayload = readPayload(data, MemoryMixerResultPayload)
 
       miniGameResult.value = processMiniGameResult(miniGameResultPayload)
 
-      return null
+      break
     }
   }
-  return []
 }
 
 const sendPlayerAction = (x: number, y: number) => {
@@ -170,7 +161,7 @@ const sendPlayerAction = (x: number, y: number) => {
 
 defineExpose({
   update
-})
+} satisfies MinigameView)
 </script>
 <template>
   <div

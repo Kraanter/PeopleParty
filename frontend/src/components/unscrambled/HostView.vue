@@ -7,9 +7,19 @@ import {
   MiniGameIntroductionPayload,
   type MiniGamePayloadType
 } from '@/flatbuffers/messageClass'
-import { type UnscrambledHostData, type UnscrambledResults, type UnscrambledRoundResults } from './UnscrambledModels'
+import {
+  type UnscrambledHostData,
+  type UnscrambledResults,
+  type UnscrambledRoundResults
+} from './UnscrambledModels'
 import { NScrollbar, NCard } from 'naive-ui'
-import { parseUnscrambledHostPayload, parseUnscrambledResults, parseUnscrambledRoundResults } from './UnscrambledProcessor'
+import {
+  parseUnscrambledHostPayload,
+  parseUnscrambledResults,
+  parseUnscrambledRoundResults
+} from './UnscrambledProcessor'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const props = defineProps<{
   width: number
@@ -36,7 +46,7 @@ const intro = ref<IntroductionData>({
 const gameData = ref<UnscrambledHostData>({
   time: 0,
   round: 0,
-  scrambled_word: '',
+  scrambled_word: ''
 })
 
 // round results
@@ -73,9 +83,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -84,13 +92,11 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 defineExpose({
   update
-})
-
+} satisfies MinigameView)
 </script>
 <template>
   <div class="h-full">

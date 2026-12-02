@@ -3,6 +3,10 @@
 #include "util/globals.h"
 #include "party.h"
 
+#include <iomanip>
+#include <random>
+#include <sstream>
+
 Client::Client() : Client("", nullptr) {
 }
 
@@ -14,6 +18,7 @@ Client::Client(const std::string name, Party* party, WS* ws) {
   this->name = name;
   this->party = party;
   this->ws = ws;
+  this->session_token = generate_session_token();
 }
 
 void Client::send(const uint8_t* payload, const size_t size,
@@ -44,4 +49,13 @@ int generate_client_id() {
   int id = 0;
   while (client_repository.contains(id)) id++;
   return id;
+}
+
+std::string generate_session_token() {
+  std::random_device rd;
+  std::ostringstream token;
+  for (int i = 0; i < 4; i++) {
+    token << std::hex << std::setw(8) << std::setfill('0') << rd();
+  }
+  return token.str();
 }

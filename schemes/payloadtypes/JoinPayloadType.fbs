@@ -1,5 +1,6 @@
 table JoinPayloadType {
     success: bool;
+    session_token: string;
 }
 
 root_type JoinPayloadType;

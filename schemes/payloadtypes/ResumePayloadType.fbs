@@ -1,0 +1,10 @@
+// Answer to a /resume/:room/:token connection. On success the same server-side client is
+// re-attached to the new socket (score, minigame spot and name are kept).
+table ResumePayloadType {
+    success: bool;
+    room_id: long;
+    is_host: bool;
+    name: string;
+}
+
+root_type ResumePayloadType;

@@ -49,6 +49,25 @@ void MarbleManiaMarble::EnableGravity(bool enable) {
     if (body_) body_->SetGravityScale(enable ? 1.0f : 0.0f);
 }
 
+void MarbleManiaMarble::ClampX(float minX, float maxX, float restitution) {
+    if (!body_) return;
+    b2Vec2 position = body_->GetPosition();
+    b2Vec2 velocity = body_->GetLinearVelocity();
+
+    if (position.x < minX) {
+        position.x = minX;
+        if (velocity.x < 0.0f) velocity.x = -velocity.x * restitution;
+    } else if (position.x > maxX) {
+        position.x = maxX;
+        if (velocity.x > 0.0f) velocity.x = -velocity.x * restitution;
+    } else {
+        return;
+    }
+
+    body_->SetTransform(position, body_->GetAngle());
+    body_->SetLinearVelocity(velocity);
+}
+
 Vector2D MarbleManiaMarble::GetPosition() const {
     return toV2(body_->GetPosition());
 }

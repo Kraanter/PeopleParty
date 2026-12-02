@@ -12,6 +12,8 @@ class Leaderboard: public GameState {
 public:
     Leaderboard(Game *game);
     void clients_changed(int client_id, bool joined) override { };
+    void client_resumed(Client* client) override { send_leaderboard_information(); };
+    void set_paused(bool pause) override;
     void start();
     void pause() { timer.pause(); };
     void resume() { timer.resume(); };

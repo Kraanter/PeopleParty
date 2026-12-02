@@ -4,6 +4,7 @@
     "license": "MIT",
     "scripts": {
         "start": "npm install && npm run build && docker-compose -f docker-compose-dev.yml up --build",
+        "check:minigames": "node scripts/check-minigame-names.mjs",
 
         "build": "run-script-os",
         "build:windows": "npm run build:flatbuffer && npm run move:flatbuffer",

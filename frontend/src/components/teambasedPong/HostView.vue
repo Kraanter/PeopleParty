@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, watch, computed, onUnmounted } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import Introduction from '@/components/introduction/Introduction.vue'
 import {
@@ -20,10 +20,12 @@ import {
   parseTeambasedPongRoundPrepPayload
 } from './TeambasedPongProcessor'
 import { PongRoundWinner } from './TeambasedPongModels'
-import { Application } from 'vue3-pixi'
-import { Graphics, Text, TextStyle } from 'pixi.js'
+import TeambasedPongPrepView from './TeambasedPongPrepView.vue'
+import TeambasedPongGameView from './TeambasedPongGameView.vue'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
-const props = defineProps<{
+defineProps<{
   width: number
   height: number
 }>()
@@ -38,6 +40,7 @@ enum ViewState {
 }
 
 const viewState = ref<ViewState>(ViewState.None)
+const gameViewRef = ref<InstanceType<typeof TeambasedPongGameView>>()
 
 // introduction
 const intro = ref<IntroductionData>({
@@ -47,7 +50,7 @@ const intro = ref<IntroductionData>({
 })
 
 // host payload data
-const payloadData = ref<TeambasedPongHostData>({
+const payloadData = shallowRef<TeambasedPongHostData>({
   current_round: 0,
   time_left: 0,
   map_width: 800,
@@ -87,55 +90,6 @@ const results = ref<TeambasedPongResult>({
   results: []
 })
 
-// Canvas sizing - dynamically tracks container width and maintains aspect ratio
-const gameCanvasRef = ref<HTMLElement | null>(null)
-const canvasWidth = ref(780)
-const MAP_ASPECT = 800 / 600
-const canvasHeight = computed(() => Math.round(canvasWidth.value / MAP_ASPECT))
-const scale = computed(() => canvasWidth.value / payloadData.value.map_width)
-
-// Per-player direction smoothing state to avoid marker teleporting between network ticks.
-const smoothedTeamAInputs = new Map<string, number>()
-const smoothedTeamBInputs = new Map<string, number>()
-const inputSmoothingFactor = 0.2
-
-const clampDirection = (value: number) => Math.max(0, Math.min(100, value))
-
-const getSmoothedDirection = (
-  smoothingMap: Map<string, number>,
-  playerKey: string,
-  targetDirection: number
-) => {
-  const target = clampDirection(targetDirection)
-  const current = smoothingMap.get(playerKey) ?? target
-  const next = current + (target - current) * inputSmoothingFactor
-  smoothingMap.set(playerKey, next)
-  return next
-}
-
-const pruneMissingPlayers = (smoothingMap: Map<string, number>, activePlayerKeys: Set<string>) => {
-  for (const key of smoothingMap.keys()) {
-    if (!activePlayerKeys.has(key)) {
-      smoothingMap.delete(key)
-    }
-  }
-}
-
-let resizeObserver: ResizeObserver | null = null
-watch(gameCanvasRef, (el) => {
-  resizeObserver?.disconnect()
-  if (el) {
-    canvasWidth.value = el.clientWidth
-    resizeObserver = new ResizeObserver((entries) => {
-      canvasWidth.value = entries[0].contentRect.width
-    })
-    resizeObserver.observe(el)
-  }
-})
-onUnmounted(() => {
-  resizeObserver?.disconnect()
-})
-
 const update = (data: MiniGamePayloadType) => {
   switch (data.gamestatetype()) {
     case GameStateType.TeambasedPongHost: {
@@ -145,9 +99,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -171,134 +123,7 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
-
-// Render static pong field for round prep background
-const renderPrepBackground = (graphics: Graphics) => {
-  graphics.clear()
-
-  const cw = canvasWidth.value
-  const ch = canvasHeight.value
-  const s = cw / 800 // scale from map coords to canvas
-
-  // Draw center line
-  graphics.lineStyle(3, 0xffffff, 0.5)
-  for (let y = 0; y < ch; y += 30) {
-    graphics.moveTo(cw / 2, y)
-    graphics.lineTo(cw / 2, y + 15)
-  }
-
-  // Draw paddles at center positions
-  graphics.lineStyle(0)
-  graphics.beginFill(0x00ff00)
-  graphics.drawRect(
-    30 * s - (20 / 2) * s,
-    ch / 2 - (120 / 2) * s,
-    20 * s,
-    120 * s
-  )
-  graphics.endFill()
-
-  graphics.beginFill(0xff0000)
-  graphics.drawRect(
-    (800 - 30) * s - (20 / 2) * s,
-    ch / 2 - (120 / 2) * s,
-    20 * s,
-    120 * s
-  )
-  graphics.endFill()
-
-  // Draw ball at center
-  graphics.beginFill(0xffffff)
-  graphics.drawCircle(cw / 2, ch / 2, 10 * s)
-  graphics.endFill()
-}
-
-// Render the pong game
-const renderPongGame = (graphics: Graphics) => {
-  graphics.clear()
-
-  const cw = canvasWidth.value
-  const ch = canvasHeight.value
-  const s = scale.value
-  const mw = payloadData.value.map_width
-  const mh = payloadData.value.map_height
-  const halfPaddleHeight = (payloadData.value.paddle_height / 2) * s
-
-  pruneMissingPlayers(
-    smoothedTeamAInputs,
-    new Set(payloadData.value.team_a_players.map((player) => player.name))
-  )
-  pruneMissingPlayers(
-    smoothedTeamBInputs,
-    new Set(payloadData.value.team_b_players.map((player) => player.name))
-  )
-
-  // Draw center line
-  graphics.lineStyle(3, 0xffffff, 0.5)
-  for (let y = 0; y < ch; y += 30) {
-    graphics.moveTo(cw / 2, y)
-    graphics.lineTo(cw / 2, y + 15)
-  }
-
-  // Draw paddles
-  graphics.lineStyle(0)
-  graphics.beginFill(0x00ff00) // Team A - Green
-  const paddleAX = (payloadData.value.paddle_a_x + mw / 2) * s
-  const paddleAY = (payloadData.value.paddle_a_y + mh / 2) * s
-  graphics.drawRect(
-    paddleAX - (payloadData.value.paddle_width / 2) * s,
-    paddleAY - (payloadData.value.paddle_height / 2) * s,
-    payloadData.value.paddle_width * s,
-    payloadData.value.paddle_height * s
-  )
-  graphics.endFill()
-  // Draw each players input
-  for (const player of payloadData.value.team_a_players) {
-    const smoothedDirection = getSmoothedDirection(smoothedTeamAInputs, player.name, player.direction)
-    if (Math.abs(smoothedDirection - 50) < 0.5) continue // skip near-neutral input
-    const inputY = paddleAY + ((smoothedDirection - 50) / 50) * halfPaddleHeight
-    graphics.beginFill(0x00ff00)
-    graphics.drawCircle(paddleAX - 20 * s, inputY, 8 * s)
-    graphics.endFill()
-  }
-
-  graphics.beginFill(0xff0000) // Team B - Red
-  const paddleBX = (payloadData.value.paddle_b_x + mw / 2) * s
-  const paddleBY = (payloadData.value.paddle_b_y + mh / 2) * s
-  graphics.drawRect(
-    paddleBX - (payloadData.value.paddle_width / 2) * s,
-    paddleBY - (payloadData.value.paddle_height / 2) * s,
-    payloadData.value.paddle_width * s,
-    payloadData.value.paddle_height * s
-  )
-  graphics.endFill()
-  // Draw each players input
-  for (const player of payloadData.value.team_b_players) {
-    const smoothedDirection = getSmoothedDirection(smoothedTeamBInputs, player.name, player.direction)
-    if (Math.abs(smoothedDirection - 50) < 0.5) continue // skip near-neutral input
-    const inputY = paddleBY + ((smoothedDirection - 50) / 50) * halfPaddleHeight
-    graphics.beginFill(0xff0000)
-    graphics.drawCircle(paddleBX + 20 * s, inputY, 8 * s)
-    graphics.endFill()
-  }
-
-  // Draw ball
-  graphics.beginFill(0xffffff)
-  const ballX = (payloadData.value.ball_x + mw / 2) * s
-  const ballY = (payloadData.value.ball_y + mh / 2) * s
-  graphics.drawCircle(ballX, ballY, 10 * s)
-  graphics.endFill()
-}
-
-watch(
-  () => payloadData.value,
-  () => {
-    // Trigger re-render when data changes
-  },
-  { deep: true }
-)
 
 const getRoundWinnerText = () => {
   switch (roundResult.value.round_winner) {
@@ -321,8 +146,25 @@ const formatTime = (ms: number) => {
 }
 
 defineExpose({
-  update
-})
+  update,
+  ...(import.meta.env.DEV
+    ? {
+        // Mirrors update()'s real dispatch (same synchronous viewState/data assignment) — for
+        // driving the RoundPrep <-> MiniGame transition (the two-component split) and the
+        // real prop-passing path from a dev harness without building fake FlatBuffers.
+        __devUpdateRoundPrep: (data: TeambasedPongRoundPrepData) => {
+          viewState.value = ViewState.RoundPrep
+          roundPrepData.value = data
+        },
+        __devUpdateHost: (data: TeambasedPongHostData) => {
+          viewState.value = ViewState.MiniGame
+          payloadData.value = data
+        },
+        __devSmoothedDirection: (team: 'a' | 'b', name: string) =>
+          gameViewRef.value?.__devSmoothedDirection?.(team, name)
+      }
+    : {})
+} satisfies MinigameView)
 </script>
 
 <template>
@@ -334,15 +176,17 @@ defineExpose({
     <div class="m-4 relative flex items-center justify-center w-full h-full">
       <!-- Background: static pong field with blur -->
       <div class="absolute inset-0 flex items-center justify-center prep-background">
-        <Application :width="canvasWidth" :height="canvasHeight" :backgroundAlpha="1" :backgroundColor="0x000000">
-          <Graphics @render="renderPrepBackground" />
-        </Application>
+        <TeambasedPongPrepView />
       </div>
 
       <!-- Foreground: round info + team rosters -->
       <div class="relative z-10 flex flex-col items-center justify-center w-full h-full p-8">
-        <div class="text-5xl text-white font-bold mb-8">Round {{ roundPrepData.current_round }}</div>
-        <div class="text-3xl text-white mb-8">Starting in {{ formatTime(roundPrepData.time_left) }}s</div>
+        <div class="text-5xl text-white font-bold mb-8">
+          Round {{ roundPrepData.current_round }}
+        </div>
+        <div class="text-3xl text-white mb-8">
+          Starting in {{ formatTime(roundPrepData.time_left) }}s
+        </div>
 
         <div class="flex justify-between w-full max-w-4xl">
           <div class="flex-1 bg-green-700 bg-opacity-50 rounded-lg p-6 mr-4">
@@ -373,44 +217,22 @@ defineExpose({
       </div>
     </div>
   </template>
-  
+
   <template v-else-if="viewState == ViewState.MiniGame">
-    <div class="m-6">
-      <div class="flex flex-col items-center justify-center w-full h-full p-4">
-        <!-- Round and Time Info -->
-        <div class="flex justify-between w-full max-w-7xl mb-2">
-          <div class="text-3xl text-white">Round {{ payloadData.current_round }}</div>
-          <div class="text-3xl text-white">Time: {{ formatTime(payloadData.time_left) }}s</div>
-        </div>
-        
-        <!-- Game area: teams on sides, canvas in center -->
-        <div class="flex items-stretch w-full max-w-7xl">
-          <!-- Team A (left side) -->
-          <div class="w-40 bg-green-700 bg-opacity-50 rounded-lg p-3 mr-2 flex flex-col">
-            <div class="text-lg text-white font-bold mb-2">Team A</div>
-            <div class="text-white overflow-y-auto flex-1">
-              <div v-for="player in payloadData.team_a_players" :key="player.name" class="text-sm mb-0.5">
-                {{ player.name }}
-              </div>
-            </div>
-          </div>
-          
-          <!-- Game Canvas -->
-          <div ref="gameCanvasRef" class="bg-black rounded-lg overflow-hidden flex-1">
-            <Application :width="canvasWidth" :height="canvasHeight" :backgroundAlpha="1" :backgroundColor="0x000000">
-              <Graphics @render="renderPongGame" />
-            </Application>
-          </div>
-          
-          <!-- Team B (right side) -->
-          <div class="w-40 bg-red-700 bg-opacity-50 rounded-lg p-3 ml-2 flex flex-col">
-            <div class="text-lg text-white font-bold mb-2">Team B</div>
-            <div class="text-white overflow-y-auto flex-1">
-              <div v-for="player in payloadData.team_b_players" :key="player.name" class="text-sm mb-0.5">
-                {{ player.name }}
-              </div>
-            </div>
-          </div>
+    <div class="flex flex-col w-full h-full p-4">
+      <!-- Round and Time Info — above the field rather than overlaid, so it never covers the ball -->
+      <div class="flex justify-between shrink-0 mb-2">
+        <div class="text-3xl text-white">Round {{ payloadData.current_round }}</div>
+        <div class="text-3xl text-white">Time: {{ formatTime(payloadData.time_left) }}s</div>
+      </div>
+
+      <!-- Game area — fills all remaining space; the canvas letterboxes itself into it via
+           useGameCanvas's worldSize, the same way TeambasedPongPrepView does in RoundPrep.
+           No team rosters here: players see their team colour on their phone and on the
+           RoundPrep screen. -->
+      <div class="relative flex-1 min-h-0">
+        <div class="absolute inset-0">
+          <TeambasedPongGameView ref="gameViewRef" :host-data="payloadData" />
         </div>
       </div>
     </div>

@@ -9,14 +9,24 @@ import {
   MiniGameIntroductionPayload,
   MiniGamePayloadType,
   Payload,
-  UnscrambledPlayerInputPayload,
+  UnscrambledPlayerInputPayload
 } from '@/flatbuffers/messageClass'
-import type { UnscrambledRoundResults, UnscrambledPlayerData, UnscrambledResults } from './UnscrambledModels'
+import type {
+  UnscrambledRoundResults,
+  UnscrambledPlayerData,
+  UnscrambledResults
+} from './UnscrambledModels'
 import * as flatbuffers from 'flatbuffers'
 import { buildMessage } from '@/util/flatbufferMessageBuilder'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { NScrollbar, NCard } from 'naive-ui'
-import { parseUnscrambledPlayerPayload, parseUnscrambledResults, parseUnscrambledRoundResults } from './UnscrambledProcessor'
+import {
+  parseUnscrambledPlayerPayload,
+  parseUnscrambledResults,
+  parseUnscrambledRoundResults
+} from './UnscrambledProcessor'
+import type { MinigameView } from '@/components/MinigameView'
+import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
@@ -83,9 +93,7 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.MiniGameIntroduction: {
       viewState.value = ViewState.Introduction
-      const introPayload: MiniGameIntroductionPayload = data.gamestatepayload(
-        new MiniGameIntroductionPayload()
-      )
+      const introPayload = readPayload(data, MiniGameIntroductionPayload)
       intro.value = {
         title: introPayload.name() || '',
         description: introPayload.instruction() || '',
@@ -94,7 +102,6 @@ const update = (data: MiniGamePayloadType) => {
       break
     }
   }
-  return []
 }
 
 const sendPlayerAction = (index: number) => {
@@ -122,8 +129,7 @@ const sendPlayerAction = (index: number) => {
 
 defineExpose({
   update
-})
-
+} satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState == ViewState.Introduction">
@@ -153,7 +159,6 @@ defineExpose({
           {{ value }}
         </button>
       </template>
-
     </div>
   </template>
   <template v-else-if="viewState == ViewState.RoundResults">

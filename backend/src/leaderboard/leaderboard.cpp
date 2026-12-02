@@ -1,5 +1,6 @@
 #include "leaderboard.h"
 #include "../game.h"
+#include "../util/flatbuffer/flatbuffer_message_builder.h"
 Leaderboard::Leaderboard(Game *game) : GameState(game) {
     update_interval = 1 SECONDS;
     if (game->party->settings->game_finished) {
@@ -70,29 +71,23 @@ void Leaderboard::process_input(const Message *payload, Client *from) {
             auto pausePayload = payload->payload_as_PausePayloadType();
             if (pausePayload == nullptr) return;
 
-            if (pausePayload->pause()) {
-                pause();
-            } else {
-                resume();
-            }
-
-            //send to everyone
-            flatbuffers::FlatBufferBuilder builder;
-            auto newPausePayload = CreatePausePayloadType(
-                builder,
-                pausePayload->pause()
-            );
-
-            auto message = CreateMessage(builder, MessageType_Pause, Payload_PausePayloadType, newPausePayload.Union());
-            builder.Finish(message);
-            int size = builder.GetSize();
-
-            uint8_t* buffer = builder.GetBufferPointer();
-            std::string payload_as_string(reinterpret_cast<const char*>(builder.GetBufferPointer()), size);
-
-            game->party->send_message([](Client* client) { return client == client; }, payload_as_string);
+            set_paused(pausePayload->pause());
         }
     }
+}
+
+void Leaderboard::set_paused(bool pause) {
+    if (pause != paused) {
+        if (pause) {
+            this->pause();
+        } else {
+            resume();
+        }
+        paused = pause;
+    }
+
+    //send to everyone
+    game->party->send_message([](Client* client) { return true; }, FlatbufferMessageBuilder::buildPauseMessage(pause));
 }
 
 void Leaderboard::send_leaderboard_information() {

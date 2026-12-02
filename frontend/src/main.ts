@@ -5,9 +5,19 @@ import { createPinia } from 'pinia'
 
 import App from './App.vue'
 import router from './router'
+import { isMobile } from '@/util/detectmobilebrowser'
 
-// Make screen not sleep
-navigator?.wakeLock?.request('screen')
+// Keep the screen awake. The browser drops the lock whenever the page is hidden, so request it
+// again each time it becomes visible.
+const requestWakeLock = () => {
+  navigator?.wakeLock?.request('screen').catch(() => {
+    // not allowed right now (e.g. low battery mode); retried on the next visibility change
+  })
+}
+requestWakeLock()
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') requestWakeLock()
+})
 
 // Handle mobile orientation and viewport issues
 const handleOrientationAndViewport = () => {
@@ -52,7 +62,7 @@ const handleOrientationAndViewport = () => {
 }
 
 // Initialize orientation and viewport handling (only on mobile devices)
-if (/Mobi|Android/i.test(navigator.userAgent)) {
+if (isMobile()) {
   handleOrientationAndViewport()
 }
 
@@ -66,12 +76,12 @@ meta.name = 'naive-ui-style'
 document.head.appendChild(meta)
 
 app.config.warnHandler = (msg, vm, trace) => {
-    // Suppress only the "non-emits event listeners" warning
-    if (msg.includes("Extraneous non-emits event listeners")) {
-      return;
-    }
-    // Log other warnings normally
-    console.warn(msg, trace);
-  };
+  // Suppress only the "non-emits event listeners" warning
+  if (msg.includes('Extraneous non-emits event listeners')) {
+    return
+  }
+  // Log other warnings normally
+  console.warn(msg, trace)
+}
 
 app.mount('#app')
