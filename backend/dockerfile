@@ -23,7 +23,7 @@ WORKDIR /app/build
 RUN cmake .. -DCMAKE_TOOLCHAIN_FILE=conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
 
 WORKDIR /app
-RUN cmake --build build/. 
+RUN cmake --build build/. --target PeopleParty-Backend
 
 FROM alpine:3.17.0
 RUN apk update && \

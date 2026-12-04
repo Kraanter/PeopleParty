@@ -91,11 +91,12 @@ during the grace period.
 
 ## Code Standards — Backend (C++)
 
-- **C++23**, CMake + Conan. `file(GLOB_RECURSE ...)` collects sources — nothing to register manually
+- **C++23**, CMake + Conan. `file(GLOB_RECURSE ...)` collects sources — nothing to register manually.
+  Every `src/` file except `main.cpp` builds into the `PeopleParty-Core` object library, which both
+  the server (`PeopleParty-Backend`) and the doctest binary (`Tests`, from `backend/tests/*.cpp`) link
 - Dependencies: uWebSockets 20.71.0, FlatBuffers 24.3.25, Box2D 2.4.1 (used only by
   `marble_mania` and `teambased_pong` — not a general dependency every minigame needs), Doctest
-  2.4.11 (present in Conan but its test target is fully commented out in `CMakeLists.txt` — no
-  `Tests` binary is actually built; don't expect to run backend tests)
+  2.4.11 (the `Tests` target; see Testing below)
 - **Header guards**: `#ifndef`/`#define`, never `#pragma once`. Most minigame headers use
   `PEOPLEPARTY_BACKEND_{NAME}_H`; several core files (`client.h`, `party.h`, `thread_timer.h`, …)
   use shorter legacy guards. Use the `PEOPLEPARTY_BACKEND_` prefix for new files
@@ -280,10 +281,32 @@ npm run start  # installs deps, builds schemas, starts docker-compose-dev
 ```bash
 cd backend
 conan install . --output-folder=build --build=missing --settings=build_type=Debug
-cd build && cmake .. -DCMAKE_TOOLCHAIN_FILE=conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
-cmake --build .
-./PeopleParty-Backend
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$PWD/build/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+./build/PeopleParty-Backend   # run from backend/: the minigame list is scanned from ./src/minigames
+./build/Tests                 # doctest suite (or: ctest --test-dir build)
 ```
+Started from any other directory the server finds no minigames, and starting a game then crashes it.
+
+**Sanitizer builds and the chaos client** (race/crash checks, see
+`docs/backend-infrastructure-plan.md`). `PP_SANITIZER` (`thread`, `address`, `undefined`,
+comma-combinable except thread+address) adds `-fsanitize=…`; use one build folder per sanitizer,
+reusing `build/`'s Conan toolchain:
+```bash
+cd backend
+cmake -S . -B build-tsan -DCMAKE_TOOLCHAIN_FILE=$PWD/build/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug -DPP_SANITIZER=thread
+cmake -S . -B build-asan -DCMAKE_TOOLCHAIN_FILE=$PWD/build/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug -DPP_SANITIZER=address,undefined
+cmake --build build-tsan && cmake --build build-asan
+cd ..
+npm run chaos -- --game launch_party --players 4 --loops 2   # against a backend already running on :7899
+scripts/chaos-client/sanitizer-run.sh backend/build-tsan backend/build-tsan/chaos-logs   # all 11 games, summary
+```
+`scripts/chaos-client/` is a small Node ≥ 22 TypeScript client (`tsx`): a host plus bots playing
+one minigame with random valid input, random pauses, a bot drop/resume, and a host leave (close 4003)
+mid-minigame on the last loop (`--host-leave every` for a fresh party each loop). It fails when the
+server dies or a game never reaches the leaderboard; it checks no outcomes. It imports the
+generated `frontend/src/flatbuffers/*`, so the schemas, the backend binary and the client must come
+from the same `npm run build:macos` run (`GameStateType` values depend on filesystem order).
 
 **Frontend only:**
 ```bash
@@ -334,8 +357,12 @@ proxy.
   frontend minigame name coupling, `scripts/check-minigame-names.mjs`) — run the same commands
   locally before pushing
 - Frontend: no automated tests (the unused Cypress scaffolding was removed)
-- Backend: Doctest is a Conan dependency but its CMake test target is fully commented out — there
-  is currently no backend test suite to run
+- Backend: a doctest `Tests` binary (`backend/tests/*.cpp`, run `./build/Tests` or
+  `ctest --test-dir build` from `backend/`), not run in CI. Until the game loop is single-threaded
+  (Phase 1 of `docs/backend-infrastructure-plan.md`) tests can only cover pure functions:
+  `Party::send_message` dereferences the null `server_loop` as soon as a party has a client. The
+  Docker image builds only `--target PeopleParty-Backend`. For races and crashes use the sanitizer
+  builds plus the chaos client (Development Workflows above)
 
 ---
 
@@ -371,7 +398,7 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
 
 **Infra**: nginx `nginx/default.conf` · dev compose `docker-compose-dev.yml` · prod compose
 `docker-compose.yml` · CI `.github/workflows/frontend-checks.yml` · name-coupling check
-`scripts/check-minigame-names.mjs`
+`scripts/check-minigame-names.mjs` · chaos client and sanitizer runner `scripts/chaos-client/`
 
 ---
 

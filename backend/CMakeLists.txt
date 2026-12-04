@@ -6,53 +6,60 @@ project(PeopleParty-Backend)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
+### Sanitizers ###
+# Opt-in sanitizer build, e.g. -DPP_SANITIZER=thread or -DPP_SANITIZER=address,undefined.
+# TSan and ASan can't be combined: use a separate build directory for each.
+# Conan's prebuilt dependencies (uSockets, Box2D, zlib) are not instrumented.
+set(PP_SANITIZER "" CACHE STRING "Sanitizer(s) to build with: thread | address | undefined (comma-combine, e.g. address,undefined)")
+set_property(CACHE PP_SANITIZER PROPERTY STRINGS "" thread address undefined "address,undefined")
+if(PP_SANITIZER)
+    if(PP_SANITIZER MATCHES "thread" AND PP_SANITIZER MATCHES "address")
+        message(FATAL_ERROR "PP_SANITIZER: TSan and ASan can't be combined, use separate build directories")
+    endif()
+    add_compile_options(-fsanitize=${PP_SANITIZER} -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=${PP_SANITIZER})
+    if(PP_SANITIZER MATCHES "address")
+        # Lets a baseline run keep going after a report with ASAN_OPTIONS=halt_on_error=0
+        add_compile_options(-fsanitize-recover=address)
+    endif()
+    message(STATUS "PP_SANITIZER: building with -fsanitize=${PP_SANITIZER}")
+endif()
+
 ### Dependencies ###
 find_package(uwebsockets REQUIRED)
-find_package(doctest)
+find_package(doctest REQUIRED)
 find_package(flatbuffers REQUIRED)
 find_package(box2d REQUIRED)
 
-### Main project ###
-# Get source files
+### Core ###
+# Every source file except main.cpp, compiled once and shared by the server and the tests.
+# An OBJECT library (not STATIC) so no unreferenced object file is ever dropped at link time.
 set(backend_source_dir ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-file(GLOB_RECURSE source_files
+file(GLOB_RECURSE core_sources
         ${backend_source_dir}/*.cpp
         ${backend_source_dir}/*.h
 )
+list(FILTER core_sources EXCLUDE REGEX "/src/main\\.cpp$")
 
-# Create main target
-add_executable(PeopleParty-Backend ${source_files})
+add_library(PeopleParty-Core OBJECT ${core_sources})
+target_link_libraries(PeopleParty-Core PUBLIC
+        uwebsockets::uwebsockets
+        flatbuffers::flatbuffers
+        box2d::box2d
+)
 
-# Link dependencies
-target_link_libraries(PeopleParty-Backend uwebsockets::uwebsockets)
-target_link_libraries(PeopleParty-Backend flatbuffers::flatbuffers)
-target_link_libraries(PeopleParty-Backend box2d::box2d)
+### Server ###
+add_executable(PeopleParty-Backend ${backend_source_dir}/main.cpp)
+target_link_libraries(PeopleParty-Backend PRIVATE PeopleParty-Core)
 
 ### Tests ###
-# Disable building tests (not needed, this will reduce build time)
-# # Enable testing
-# include(CTest)
+# Doctest binary: tests/*.cpp plus the core. Run it from backend/ (ctest does) so paths
+# relative to the working directory, like the src/minigames scan, resolve.
+file(GLOB test_sources ${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp)
 
-# # Get test files
-# set(tests_source_dir ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+add_executable(Tests ${test_sources})
+target_link_libraries(Tests PRIVATE PeopleParty-Core doctest::doctest)
 
-# file(GLOB_RECURSE test_files
-#         ${tests_source_dir}/*.cpp
-#         ${tests_source_dir}/*.h
-# )
-
-# # exclude main.cpp from source files
-# list(FILTER source_files EXCLUDE REGEX "main.cpp")
-
-# # Create test target
-# add_executable(PeopleParty-Backend-Tests ${test_files} ${source_files})
-
-# # Link dependencies
-# target_link_libraries(PeopleParty-Backend-Tests doctest::doctest)
-# target_link_libraries(PeopleParty-Backend-Tests uwebsockets::uwebsockets)
-# target_link_libraries(PeopleParty-Backend-Tests flatbuffers::flatbuffers)
-
-# Enable CTest
-#include(${doctest_SOURCE_DIR}/scripts/cmake/doctest.cmake)
-#doctest_discover_tests(PeopleParty-Backend-Tests)
+enable_testing()
+add_test(NAME backend-tests COMMAND Tests WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})

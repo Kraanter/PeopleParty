@@ -63,9 +63,9 @@ cmake .. -G "Visual Studio 17 2022" -DCMAKE_TOOLCHAIN_FILE="conan_toolchain.cmak
 
 
 ## Run backend
-After you generated your cmake directory run the following commands, replace
-with the name of the directory where you generated
-your cmake files.
+After you generated your cmake directory run the following commands from `backend/`
+(the server finds its minigames through the relative path `src/minigames`), replacing `build`
+with the name of the directory where you generated your cmake files.
 - Linux & MacOS:
 ```sh
 cmake --build build/.
@@ -78,14 +78,28 @@ build/Debug/PeopleParty-Backend
 ```
 
 ## Run tests
+Run these from `backend/` too.
 - Linux & MacOS:
 ```sh
-build/PeopleParty-Backend-Tests
+cmake --build build/.
+build/Tests
 ```
 - Windows:
 ```sh
-build/Debug/PeopleParty-Backend-Tests
+cmake --build build/.
+build/Debug/Tests
 ```
+Or through CTest: `ctest --test-dir build`.
+
+## Sanitizer builds
+Configure a separate build folder with `-DPP_SANITIZER=thread` (or `address`, `undefined`,
+`address,undefined`), reusing the Conan toolchain from `build/`:
+```sh
+cmake -S . -B build-tsan -DCMAKE_TOOLCHAIN_FILE=$PWD/build/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug -DPP_SANITIZER=thread
+cmake --build build-tsan
+```
+`scripts/chaos-client/` at the repo root drives a running backend with real sockets and random
+input. See the root `CLAUDE.md` (Development Workflows) for how to use it.
 
 
 # optional
