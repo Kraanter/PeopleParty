@@ -1,6 +1,7 @@
 #include "party.h"
 
 #include "util/globals.h"
+#include "util/game_loop.h"
 #include "game.h"
 
 Party::Party(bool local_env) {
@@ -26,6 +27,9 @@ void Party::start_game() {
 }
 
 void Party::stop_game() {
+    // A party is only ended from a socket handler or the sweep task, never from inside a timer
+    // callback: that callback belongs to a state this deletes
+    assert(!GameLoop::in_timer_callback());
     if (game != nullptr) {
         delete game;
         game = nullptr;
@@ -51,23 +55,12 @@ Client* Party::get_client(int client_id) {
 }
 
 const void Party::send_message(const std::function<bool(Client *)> &expression, const std::string &message) {
-    std::vector<Client*> filtered_clients;
-    std::vector<Client*> clients = get_clients();
-    int client_count = clients.size();
-    for (int i = 0; i < client_count; i++) {
-        if (expression(clients[i])) {
-            filtered_clients.push_back(clients[i]);
+    // Everything runs on the loop thread, so send directly (a detached client's send is a no-op)
+    assert_loop_thread();
+    for (Client* client : get_clients()) {
+        if (expression(client)) {
+            client->send(message);
         }
-    }
-    for (Client* client : filtered_clients) {
-        int client_id = client->client_id;
-        // Re-resolve on the loop thread: the client may have been removed before this runs
-        server_loop->defer([client_id, message]() {
-            Client* target = client_repository.Get(client_id);
-            if (target != nullptr) {
-                target->send(message);
-            }
-        });
     }
 }
 

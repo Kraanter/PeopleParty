@@ -39,7 +39,7 @@ Don't commit unless the owner asks. Leave a clean, reviewable `git status`.
 | Phase | Work | Status | Notes |
 |---|---|---|---|
 | 0 | Testing tooling: a sanitizer build option, a revived doctest target, and a small chaos client (real sockets, random input). Record a TSan/ASan baseline of today's code | Done (2026-12-04) | `PP_SANITIZER` option, `Tests` target, `scripts/chaos-client/` (`npm run chaos`) and `sanitizer-run.sh` are in place. All 11 games play through on the plain, TSan and ASan builds. **Baseline:** 110 TSan races, present in every game. Host-leave mid-minigame gives a heap-use-after-free in `ThreadTimer` in all 11 games under ASan, and segfaulted the production Docker image in 8 of 10 runs. Details, commands and Phase 1 targets: "Appendix: Phase 0 baseline". **Deviations:** (1) all `src/` except `main.cpp` is a `PeopleParty-Core` OBJECT library linked by both binaries, so sources compile once; (2) the Dockerfile builds `--target PeopleParty-Backend`; (3) the baseline detail lives in the appendix, not this row; (4) extras: `--host-leave every`, `--leave-window`, `sanitizer-run.sh --summarize` and `caffeinate` (a sleeping Mac froze runs); (5) `CLAUDE.md` "Backend only" now runs the server from `backend/`, since run from `build/` the minigame scan is empty. |
-| 1 | Single-threaded game loop: one `GameLoop` timer on the uWS loop drives a thread-free `ThreadTimer` (same API). Heartbeat, sweep and sends run on the loop. MemoryMixer's blocking `pause(int)` is removed | Not started | |
+| 1 | Single-threaded game loop: one `GameLoop` timer on the uWS loop drives a thread-free `ThreadTimer` (same API). Heartbeat, sweep and sends run on the loop. MemoryMixer's blocking `pause(int)` is removed | Done (2026-12-04) | `util/game_loop.h/.cpp`: one never-closed 5 ms uSockets timer dispatches a timer registry (a fresh id per arm, the callback copied before it runs, catch-up capped at 3, a log line for wakes over 10 ms). `ThreadTimer` is re-implemented on it: same API, no threads, `pause(int)` deleted. Sends are direct; every `defer` and the `server_loop` global are gone. `assert_loop_thread()` guards sends, `Game::process_input`, client create/remove and timer arming; `assert(!GameLoop::in_timer_callback())` guards `Party::stop_game`/`RemoveParty`. MemoryMixer's 5 s round-result sleep is a countdown in `update()`, so a host pause during it now holds. New `tests/game-loop-test.cpp` (7 cases, clean under ASan). **Every Phase 1 target is met:** TSan 0 reports (was 110), 0 ASan reports over 110 host leaves, the production image 0/10 crashes (was 8/10). Details: "Appendix: Phase 1 results". **Deviations:** (1) heartbeat and sweep are already `GameLoop::every` tasks (was 2b step 10; owner-approved), so the no-party-end assert needs no exemption for the sweep; (2) `server_loop` removed; (3) the asserts are plain `assert()`, so they're active in the Debug production image (owner-approved); (4) the backend skill's threading lines were corrected, since they told contributors to use the deleted `server_loop->defer`; (5) `end_party` logs the registered timer count. **Left for the owner:** the manual checks: LaunchParty reaction times on a real phone, and MemoryMixer's round result (~5 s, a host pause during it holds). |
 | 2a | Tick and countdown core: fixed-step `Game::advance`, `Countdown`, `Message.timer` in the protocol, pending-transition state changes (finished states are no longer leaked). Leaderboard and PartyPrep migrated | Not started | |
 | 2b | `MiniGame` lifecycle base (introduction/playing/ending/result, `send<T>`, `rank_by`) and a mechanical migration of all 11 minigames. Delete `ThreadTimer` | Not started | |
 | 2c | Backend-side scenarios: `ScenarioDirector`, scripted bot clients, a virtual game clock, `PP_SCENARIO` live mode, a headless doctest runner, and one scenario per minigame with expected placements | Not started | |
@@ -494,8 +494,8 @@ This fixes the invalid comparators and the out-of-bounds read from Finding 3.
    map, entity and `Game` code with `pp::rng()`. Route every wall-clock read in game logic through
    `game->clock_ms()`. See "Prerequisites for determinism"; Phase 2c's scenarios depend on both.
 10. When all 11 are done, move the heartbeat (5 s) and the sweep (1 s) into `GameLoop` as built-in
-   periodic tasks. Then delete `util/thread_timer.h` (including `WebSocket`'s two members) and
-   `GameState::update`.
+   periodic tasks (**already done in Phase 1**: `GameLoop::every`, and `WebSocket` has no timer
+   members any more). Then delete `util/thread_timer.h` and `GameState::update`.
 
 | Game | Tick today → declared | result_duration | End | Countdown (public time-left) | Notes |
 |---|---|---|---|---|---|
@@ -1087,3 +1087,32 @@ no sanitizers) and ran it on port 17899. That was 10 fresh containers, each runn
 - **CrazyCounting's out-of-bounds read stays until 2b.** It isn't a threading bug, and `rank_by`
   fixes it. Expect that one ASan report in the normal crazy_counting run until then.
 - **UBSan's 8 misaligned reads are expected noise** until input handling is taken up.
+
+## Appendix: Phase 1 results (2026-12-04)
+
+The same machine, builds and commands as the Phase 0 baseline, with the logs in
+`backend/build-tsan/chaos-logs-phase1`, `backend/build-asan/chaos-logs-phase1` and
+`backend/build-asan/chaos-logs-hostleave-phase1`.
+
+| Check | Phase 0 | Phase 1 |
+|---|---|---|
+| TSan, 11 games × 2 loops | 110 reports | **0** |
+| ASan, normal run | crazy_counting 14 reports + server SEGV, teambased_pong 1 | only crazy_counting's known out-of-bounds read (`crazycounting_player.cpp:32`, fixed by `rank_by` in 2b) |
+| ASan host-leave stress, 110 leaves | reports in all 11 games | **0** |
+| UBSan | 8 misaligned reads per run | the same 8 (expected noise) |
+| Production image, 10 host leaves (`--players 3 --leave-window 12`, one game per fresh container) | 8 of 10 crashed (exit 139) | **0 of 10** |
+| Games reaching the leaderboard | 11/11 | 11/11 on TSan, ASan and the plain build |
+| `ThreadTimer`s still registered after a party ends | not measurable | 0 after all 141 party ends (121 sanitizer + 20 Docker) |
+
+**Wake times** (the "slow wake" log, > 10 ms). On the plain Debug build, full 4-player games of
+marble_mania, teambased_pong, highway_hustle and memory_mixer gave 5 slow wakes in total, 11–16 ms.
+That's about one per game, each with a single timer registered: a one-off hitch, most likely
+when the intro timer starts the game and sets up its world or map. No steady-state tick went over
+10 ms. The sanitizer builds log 1–6 per game (worst 68 ms under ASan), as expected given how much
+slower those builds are. A Release build remains the first lever if this ever matters (see
+"Findings not taken up").
+
+The Docker check is a scratch loop: `docker build -t pp-backend-phase1 backend/`, then for each of
+10 games a fresh `docker run -d -p 17899:7899 pp-backend-phase1`,
+`npm run chaos -- --url ws://localhost:17899 --game <game> --players 3 --leave-window 12`, and
+`docker inspect` for the container state 3 s later.

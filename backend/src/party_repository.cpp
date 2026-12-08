@@ -2,6 +2,7 @@
 
 #include "util/globals.h"
 #include "util/connection.h"
+#include "util/game_loop.h"
 
 PartyRepository::PartyRepository() {}
 
@@ -12,6 +13,8 @@ Party* PartyRepository::CreateParty(bool local_env) {
 }
 
 void PartyRepository::RemoveParty(int party_id) {
+  // Never from inside a timer callback: see Party::stop_game()
+  assert(!GameLoop::in_timer_callback());
   auto it = parties.find(party_id);
   if (it == parties.end()) return;
   Party* p = &it->second;

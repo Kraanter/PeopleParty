@@ -61,7 +61,7 @@ A closed socket **detaches** its `Client` (`ws = nullptr`, `detached = true`) in
 it, so every `Client*`/`client_id` a minigame holds stays valid and sends to it are silently
 skipped. Host/Join acks carry a random `session_token`; the frontend keeps it in memory, and for players
 also in sessionStorage (`frontend/src/util/session.ts`) so a player reload resumes, and reconnects through `/resume/:room/:token` with backoff. A
-loop-thread sweep in `websocket.cpp` removes a player after `PLAYER_RECONNECT_GRACE` (15s) and
+sweep (a 1s `GameLoop` task registered in `websocket.cpp`) removes a player after `PLAYER_RECONNECT_GRACE` (15s) and
 destroys the party once the host has been gone `HOST_RECONNECT_GRACE` (30s). That host grace only
 covers a lost connection: a host refresh or closed tab (the page sends close code 4003 on
 `pagehide`; a bare browser unload arrives as 1001) ends the party immediately, and the host
@@ -117,13 +117,17 @@ during the grace period.
   in `std::map` and hand back raw `T*`). The one exception is `marble_mania_map`, which uses
   `std::unique_ptr`/`make_unique` — don't treat that as license to introduce smart pointers
   elsewhere, follow the surrounding file
-- **Threading**: `ThreadTimer` (`util/thread_timer.h`) — `setInterval(cb, ms)`, `setTimeout(cb, ms)`,
-  `clear()`, `pause()`, `resume()` — is the only concurrency primitive; each call spawns a detached
-  thread. Timer callbacks run off the uWS event loop, so raw WebSocket sends need
-  `server_loop->defer(...)`; `party->send_gamestate()`/`send_message()` already do this for you —
-  prefer those over sending directly. Every timer must be `.clear()`-ed in the destructor
+- **Threading**: there is one thread. Socket callbacks and every timer run on the uWS event loop:
+  `GameLoop` (`util/game_loop.h`) drives everything from one uSockets timer (5 ms), so there are no
+  data races, no locks and no `defer`. `ThreadTimer` (`util/thread_timer.h`) — `setInterval(cb, ms)`,
+  `setTimeout(cb, ms)`, `clear()`, `pause()`, `resume()` — keeps its old name but spawns no thread:
+  its callbacks run on the loop, and a cleared timer never fires again. Send through
+  `party->send_gamestate()`/`send_message()`, which send directly. Never start a `std::thread`
+  (`assert_loop_thread()` in sends, input, client create/remove and timer arming catches it), and
+  never end a party from a timer callback (asserted): only socket handlers and the sweep do. Still
+  `.clear()` every timer in the destructor
 - **Globals**: singletons in `backend/src/util/globals.h`, declared `inline`
-  (`party_repository`, `client_repository`, `server_loop`)
+  (`party_repository`, `client_repository`)
 - **Error handling**: no exceptions anywhere in `backend/src` — early `return` on null/failure.
   No logging framework — `std::cout << ... << std::endl;`
 - **FlatBuffer building**: create strings/vectors *before* the table that references them, wrap in
@@ -358,9 +362,9 @@ proxy.
   locally before pushing
 - Frontend: no automated tests (the unused Cypress scaffolding was removed)
 - Backend: a doctest `Tests` binary (`backend/tests/*.cpp`, run `./build/Tests` or
-  `ctest --test-dir build` from `backend/`), not run in CI. Until the game loop is single-threaded
-  (Phase 1 of `docs/backend-infrastructure-plan.md`) tests can only cover pure functions:
-  `Party::send_message` dereferences the null `server_loop` as soon as a party has a client. The
+  `ctest --test-dir build` from `backend/`), not run in CI. Sends are direct and `Client::send` is a no-op without
+  a socket, so tests can build parties with socket-less clients; drive timers by calling
+  `GameLoop::run_due(now)` with a chosen time (`tests/game-loop-test.cpp`). The
   Docker image builds only `--target PeopleParty-Backend`. For races and crashes use the sanitizer
   builds plus the chaos client (Development Workflows above)
 
@@ -372,7 +376,7 @@ proxy.
 `backend/src/party.h/cpp`, `party_repository.h/cpp` · client `backend/src/client.h/cpp`,
 `client_repository.h/cpp` · orchestrator `backend/src/game.h/cpp` · state base
 `backend/src/game_state.h/cpp` · minigame base `backend/src/minigames/minigame.h/cpp` · timers
-`backend/src/util/thread_timer.h` · time macros `backend/src/util/defines.h` · globals
+`backend/src/util/thread_timer.h`, driven by the game loop `backend/src/util/game_loop.h/cpp` · time macros `backend/src/util/defines.h` · globals
 `backend/src/util/globals.h` · outbound message builders
 `backend/src/util/flatbuffer/flatbuffer_message_builder.h/cpp` · shared typedefs
 `backend/src/util/typedefs.h` · per-socket data `backend/src/util/socketdata.h` · reconnect
@@ -419,8 +423,8 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
   `camelCase(folder name)` — mismatches silently fail to route. Build payloads with
   `builder.CreateString(get_camel_case_name())`, never a hardcoded copy of the string.
   `npm run check:minigames` (and CI) catches all of these
-- Timer callbacks run on background threads, not the uWS event loop — send through
-  `party->send_gamestate()`/`send_message()`, which defer internally, rather than sending directly
+- Everything runs on the uWS loop thread, timer callbacks included — never start a thread, and
+  never end a party from inside a timer callback (both asserted)
 - FlatBuffer strings/vectors must be created before the table that references them
 - `Number()` every FlatBuffer bigint, `decodeURI(x.name() || '')` every FlatBuffer string, and
   read unions via `readPayload`/`readUnion`, on the frontend

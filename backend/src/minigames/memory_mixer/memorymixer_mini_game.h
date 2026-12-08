@@ -41,11 +41,13 @@ private:
     int memorise_time = 15 SECONDS;
     int guess_time = 10 SECONDS;
     int round_results_time = 5 SECONDS;
+    int round_result_time_left = 0; // > 0 while the round result is shown, before the next round
 private:
     void set_round_difficulty(int current_round, double amount_of_players);
     void create_grid();
     void send_grid(int client_id, bool highlight_correct = false);
     void next_round();
+    void start_next_round();
     flatbuffers::Offset<MiniGamePayloadType> build_grid(flatbuffers::FlatBufferBuilder &builder, int phase, bool to_host = true, bool highlight_correct = false);
     void send_round_result(int client_id, std::vector<std::string> wrong_names, std::vector<std::string> correct_names);
     void send_results(int client_id);

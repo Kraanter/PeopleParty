@@ -1,5 +1,7 @@
 #include "client_repository.h"
 
+#include "util/game_loop.h"
+
 ClientRepository::ClientRepository() {}
 
 Client* ClientRepository::CreateClient(const std::string name,
@@ -9,6 +11,7 @@ Client* ClientRepository::CreateClient(const std::string name,
 
 Client* ClientRepository::CreateClient(const std::string name,
                                        Party* party, WS* ws) {
+  assert_loop_thread();
   Client client = Client(name, party, ws);
   clients[client.client_id] = client;
   party->clients_changed(client.client_id, true);
@@ -16,6 +19,7 @@ Client* ClientRepository::CreateClient(const std::string name,
 }
 
 void ClientRepository::RemoveClient(int client_id, int close_code) {
+    assert_loop_thread();
     auto it = clients.find(client_id);
     if (it == clients.end()) return;
     Client& client = it->second;

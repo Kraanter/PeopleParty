@@ -90,7 +90,7 @@ Read these two together and note the split carefully — it's easy to misattribu
 - `backend/src/util/thread_timer.h` — `setInterval()`, `setTimeout()`, `clear()`, `pause()`,
   `resume()`
 - `backend/src/util/defines.h` — time DSL macros (`SECONDS`, `MILLISECONDS`, `MINUTES`)
-- `backend/src/util/globals.h` — `server_loop`, `party_repository`, `client_repository`
+- `backend/src/util/globals.h` — `party_repository`, `client_repository`
 - `backend/src/util/flatbuffer/flatbuffer_message_builder.h` and `.cpp` — only used for handshake
   (Host/Join) messages, NOT minigame payloads
 
@@ -493,13 +493,15 @@ teambased_pong.
 
 ### Step 9 — Threading Rules
 
-**CRITICAL**: Timer callbacks (`setInterval`, `setTimeout`) run on detached background threads,
-NOT the uWS event loop.
+Everything runs on the single uWS event-loop thread: socket input and every timer callback
+(`setInterval`, `setTimeout`), which `GameLoop` (`util/game_loop.h`) dispatches. `ThreadTimer`
+keeps its name but spawns no thread. So `process_input` and `update` never run at the same time,
+and no locks are needed.
 
-- All WebSocket sends through `party->send_gamestate()` or `party->send_message()` are already
-  safe — they use `server_loop->defer()` internally
-- If you ever need to send directly: `server_loop->defer([client, msg]() { client->send(msg); });`
-- Never access WebSocket APIs directly from timer callbacks without `defer()`
+- Send through `party->send_gamestate()` or `party->send_message()`; they send directly
+- Never start a `std::thread` or sleep: it would block or race every party on the server
+  (`assert_loop_thread()` catches the first)
+- Never end a party from a timer callback (asserted); a minigame finishes with `finished()`
 
 ### Step 10 — Wire Into Game Loop
 
@@ -569,8 +571,8 @@ After implementation:
   build, never guess
 - **Creating FlatBuffer strings after the table** — strings/vectors MUST be created before
   `Create{Table}()`
-- **Sending from timer threads without defer** — causes uWS crashes; use `party->send_gamestate()`
-  which handles this
+- **Blocking the loop** (`sleep`, a busy wait, a `std::thread`) — it freezes every party; use a
+  countdown in `update()` instead
 - **Not skipping host in player population** — host is a Client too; always check
   `client->party->host == client`
 - **`get_camel_case_name()` mismatch** — must equal `camelCase({game_name})` and exactly match the

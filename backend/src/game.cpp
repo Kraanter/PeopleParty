@@ -4,6 +4,7 @@
 
 #include "game.h"
 #include "util/flatbuffer/flatbuffer_message_builder.h"
+#include "util/game_loop.h"
 
 Game::Game(Party* party) {
     this->party = party;
@@ -55,6 +56,7 @@ Game::~Game() {
 }
 
 void Game::process_input(const Message* payload, Client* from) {
+    assert_loop_thread();
     if (current_gamestate != nullptr) {
         current_gamestate->process_input(payload, from);
     }

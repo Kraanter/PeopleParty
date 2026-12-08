@@ -239,8 +239,11 @@ void MemoryMixer_MiniGame::next_round() {
     }
     active_players = current_players;
 
-    timer.pause(round_results_time);
-    
+    // Show the round result first; update() counts it down, then calls start_next_round()
+    round_result_time_left = round_results_time;
+}
+
+void MemoryMixer_MiniGame::start_next_round() {
     if (active_players <= 1) {
         start_result();
         return;
@@ -248,12 +251,21 @@ void MemoryMixer_MiniGame::next_round() {
 
     round++;
 
-    set_round_difficulty(round, current_players);
+    set_round_difficulty(round, active_players);
 
     create_grid();
 }
 
 void MemoryMixer_MiniGame::update(int delta_time) {
+    // The round result is showing: nothing to send, wait for the next round
+    if (round_result_time_left > 0) {
+        round_result_time_left -= delta_time;
+        if (round_result_time_left <= 0) {
+            start_next_round();
+        }
+        return;
+    }
+
     remaining_time -= delta_time;
 
     // If all the players submitted, end the round

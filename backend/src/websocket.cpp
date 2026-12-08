@@ -5,6 +5,7 @@
 #include "util/globals.h"
 #include "util/socketdata.h"
 #include "util/connection.h"
+#include "util/game_loop.h"
 
 void send_heart_beats() {
   std::vector<Party*> parties = party_repository.GetParties();
@@ -25,10 +26,13 @@ void end_party(int party_id) {
   if (!party_repository.contains(party_id)) return;
   party_repository[party_id]->stop_game();
   party_repository.RemoveParty(party_id);
+  // Every timer of the party's states is gone now; a count that keeps growing means a finished
+  // state left a timer running
+  std::cout << "party " << party_id << " ended, " << GameLoop::timer_count() << " timers left (all parties)" << std::endl;
 }
 
-// Runs on the uWS loop thread (deferred from sweep_timer). Removes players, and destroys the
-// party of a host, whose socket has been detached for longer than the grace period.
+// A GameLoop task (every second, on the loop thread). Removes players, and destroys the party of a
+// host, whose socket has been detached for longer than the grace period.
 void sweep_detached_clients() {
   auto now = std::chrono::steady_clock::now();
   std::vector<int> expired_players;
@@ -58,17 +62,8 @@ void sweep_detached_clients() {
   }
 }
 
-WebSocket::WebSocket() { 
-  timer.setInterval([this]() { send_heart_beats(); }, HEARTBEAT_INTERVAL);
-  sweep_timer.setInterval([]() {
-    if (server_loop != nullptr) server_loop->defer(sweep_detached_clients);
-  }, 1 SECONDS);
+WebSocket::WebSocket() {
   this->init();
-}
-
-WebSocket::~WebSocket() {
-  timer.clear();
-  sweep_timer.clear();
 }
 
 void send_host_message(WS *ws) {
@@ -136,6 +131,12 @@ bool is_numeric(const std::string &s) {
 }
 
 void WebSocket::init() {
+  // One thread for everything: the timer on this thread's uWS loop (the one the App below runs on)
+  // drives every ThreadTimer and these tasks
+  GameLoop::start();
+  GameLoop::every(HEARTBEAT_INTERVAL, send_heart_beats);
+  GameLoop::every(1 SECONDS, sweep_detached_clients);
+
   uWS::SSLApp()
       // Catch all route
       .any("/*", [](auto *res, auto *req) {
@@ -327,7 +328,6 @@ void WebSocket::init() {
                }})
       .listen(7899,
               [](auto *listen_socket) {
-                server_loop = uWS::Loop::get();
                 if (listen_socket) {
                   std::cout << "Listening on port " << 7899 << std::endl;
                 }
