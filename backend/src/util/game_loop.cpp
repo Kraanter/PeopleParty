@@ -39,10 +39,25 @@ std::vector<LoopTask>& tasks() {
 
 LoopTimerId next_id = 1;
 int callback_depth = 0;
-bool started = false;
 std::thread::id loop_thread;  // default (no thread) until start()
+us_timer_t* loop_timer = nullptr;  // null until start(), and in Tests
+int armed_resolution = 0;
 
 std::chrono::milliseconds ms(int value) { return std::chrono::milliseconds(value); }
+
+void wake(us_timer_t*);
+
+// Re-arms the one loop timer when the wanted resolution changed. Re-arming (us_timer_set) is safe
+// at any time, also from inside wake(): only closing a timer is the kqueue hazard.
+void apply_resolution() {
+    if (loop_timer == nullptr) return;
+    int wanted = GameLoop::resolution();
+    if (wanted == armed_resolution) return;
+    armed_resolution = wanted;
+    us_timer_set(loop_timer, wake, wanted, wanted);
+    std::cout << "GameLoop: " << (wanted == LOOP_RESOLUTION ? "timers running" : "no timers")
+              << ", waking every " << wanted << " ms" << std::endl;
+}
 
 void wake(us_timer_t*) {
     auto wake_start = GameLoop::Clock::now();
@@ -53,18 +68,20 @@ void wake(us_timer_t*) {
         std::cout << "GameLoop: slow wake, " << took << " ms (" << party_repository.GetParties().size()
                   << " parties, " << timers().size() << " timers)" << std::endl;
     }
+
+    // The last timer is gone: idle until one is registered again (add() switches back at once)
+    apply_resolution();
 }
 
 }  // namespace
 
 void GameLoop::start() {
-    if (started) return;
-    started = true;
+    if (loop_timer != nullptr) return;
     loop_thread = std::this_thread::get_id();
 
     // Loop::get() is this thread's uWS loop, the one the App runs on
-    us_timer_t* timer = us_create_timer((us_loop_t*) uWS::Loop::get(), 0, 0);
-    us_timer_set(timer, wake, LOOP_RESOLUTION, LOOP_RESOLUTION);
+    loop_timer = us_create_timer((us_loop_t*) uWS::Loop::get(), 0, 0);
+    apply_resolution();
 }
 
 void GameLoop::every(int interval_ms, void (*task)()) {
@@ -76,6 +93,8 @@ LoopTimerId GameLoop::add(std::function<void()> callback, int delay_ms, int repe
     assert_loop_thread();
     LoopTimerId id = next_id++;
     timers().emplace(id, LoopTimer{std::move(callback), Clock::now() + ms(std::max(delay_ms, 0)), std::max(repeat_ms, 0)});
+    // Leave idle right away, not at the next idle wake, so this timer is never late
+    apply_resolution();
     return id;
 }
 
@@ -146,6 +165,10 @@ void GameLoop::run_due(Clock::time_point now) {
 
 std::size_t GameLoop::timer_count() {
     return timers().size();
+}
+
+int GameLoop::resolution() {
+    return timers().empty() ? IDLE_RESOLUTION : LOOP_RESOLUTION;
 }
 
 bool GameLoop::in_timer_callback() {

@@ -21,6 +21,8 @@ services:
     build:
       context: ./backend
       dockerfile: dockerfile
+      args:
+        BUILD_TYPE: Debug
     ports:
       - 80:7899
     restart: unless-stopped

@@ -199,6 +199,27 @@ TEST_CASE("ThreadTimer: pause keeps the remaining time, and only affects an acti
     CHECK_EQ(GameLoop::timer_count(), 0);
 }
 
+TEST_CASE("GameLoop: idles with no timers registered, runs fast while any is") {
+    CHECK_EQ(GameLoop::resolution(), IDLE_RESOLUTION);
+    {
+        ThreadTimer slow;  // a 1 s timer (the leaderboard) still needs the fast cadence
+        slow.setInterval([] {}, 1 SECONDS);
+        CHECK_EQ(GameLoop::resolution(), LOOP_RESOLUTION);
+
+        // A paused game has nothing due until resume() re-arms it
+        slow.pause();
+        CHECK_EQ(GameLoop::resolution(), IDLE_RESOLUTION);
+        slow.resume();
+        CHECK_EQ(GameLoop::resolution(), LOOP_RESOLUTION);
+
+        slow.clear();
+        CHECK_EQ(GameLoop::resolution(), IDLE_RESOLUTION);
+        slow.setTimeout([] {}, 100);
+        CHECK_EQ(GameLoop::resolution(), LOOP_RESOLUTION);
+    }
+    CHECK_EQ(GameLoop::resolution(), IDLE_RESOLUTION);
+}
+
 TEST_CASE("GameLoop: in_timer_callback is set only while a ThreadTimer callback runs") {
     bool inside = false;
     ThreadTimer timer;

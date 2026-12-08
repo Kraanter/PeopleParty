@@ -39,7 +39,7 @@ Don't commit unless the owner asks. Leave a clean, reviewable `git status`.
 | Phase | Work | Status | Notes |
 |---|---|---|---|
 | 0 | Testing tooling: a sanitizer build option, a revived doctest target, and a small chaos client (real sockets, random input). Record a TSan/ASan baseline of today's code | Done (2026-12-04) | `PP_SANITIZER` option, `Tests` target, `scripts/chaos-client/` (`npm run chaos`) and `sanitizer-run.sh` are in place. All 11 games play through on the plain, TSan and ASan builds. **Baseline:** 110 TSan races, present in every game. Host-leave mid-minigame gives a heap-use-after-free in `ThreadTimer` in all 11 games under ASan, and segfaulted the production Docker image in 8 of 10 runs. Details, commands and Phase 1 targets: "Appendix: Phase 0 baseline". **Deviations:** (1) all `src/` except `main.cpp` is a `PeopleParty-Core` OBJECT library linked by both binaries, so sources compile once; (2) the Dockerfile builds `--target PeopleParty-Backend`; (3) the baseline detail lives in the appendix, not this row; (4) extras: `--host-leave every`, `--leave-window`, `sanitizer-run.sh --summarize` and `caffeinate` (a sleeping Mac froze runs); (5) `CLAUDE.md` "Backend only" now runs the server from `backend/`, since run from `build/` the minigame scan is empty. |
-| 1 | Single-threaded game loop: one `GameLoop` timer on the uWS loop drives a thread-free `ThreadTimer` (same API). Heartbeat, sweep and sends run on the loop. MemoryMixer's blocking `pause(int)` is removed | Done (2026-12-04) | `util/game_loop.h/.cpp`: one never-closed 5 ms uSockets timer dispatches a timer registry (a fresh id per arm, the callback copied before it runs, catch-up capped at 3, a log line for wakes over 10 ms). `ThreadTimer` is re-implemented on it: same API, no threads, `pause(int)` deleted. Sends are direct; every `defer` and the `server_loop` global are gone. `assert_loop_thread()` guards sends, `Game::process_input`, client create/remove and timer arming; `assert(!GameLoop::in_timer_callback())` guards `Party::stop_game`/`RemoveParty`. MemoryMixer's 5 s round-result sleep is a countdown in `update()`, so a host pause during it now holds. New `tests/game-loop-test.cpp` (7 cases, clean under ASan). **Every Phase 1 target is met:** TSan 0 reports (was 110), 0 ASan reports over 110 host leaves, the production image 0/10 crashes (was 8/10). Details: "Appendix: Phase 1 results". **Deviations:** (1) heartbeat and sweep are already `GameLoop::every` tasks (was 2b step 10; owner-approved), so the no-party-end assert needs no exemption for the sweep; (2) `server_loop` removed; (3) the asserts are plain `assert()`, so they're active in the Debug production image (owner-approved); (4) the backend skill's threading lines were corrected, since they told contributors to use the deleted `server_loop->defer`; (5) `end_party` logs the registered timer count. **Left for the owner:** the manual checks: LaunchParty reaction times on a real phone, and MemoryMixer's round result (~5 s, a host pause during it holds). |
+| 1 | Single-threaded game loop: one `GameLoop` timer on the uWS loop drives a thread-free `ThreadTimer` (same API). Heartbeat, sweep and sends run on the loop. MemoryMixer's blocking `pause(int)` is removed | Done (2026-12-04) | `util/game_loop.h/.cpp`: one never-closed 5 ms uSockets timer dispatches a timer registry (a fresh id per arm, the callback copied before it runs, catch-up capped at 3, a log line for wakes over 10 ms). `ThreadTimer` is re-implemented on it: same API, no threads, `pause(int)` deleted. Sends are direct; every `defer` and the `server_loop` global are gone. `assert_loop_thread()` guards sends, `Game::process_input`, client create/remove and timer arming; `assert(!GameLoop::in_timer_callback())` guards `Party::stop_game`/`RemoveParty`. MemoryMixer's 5 s round-result sleep is a countdown in `update()`, so a host pause during it now holds. New `tests/game-loop-test.cpp` (7 cases, clean under ASan). **Every Phase 1 target is met:** TSan 0 reports (was 110), 0 ASan reports over 110 host leaves, the production image 0/10 crashes (was 8/10). Details: "Appendix: Phase 1 results". **Deviations:** (1) heartbeat and sweep are already `GameLoop::every` tasks (was 2b step 10; owner-approved), so the no-party-end assert needs no exemption for the sweep; (2) `server_loop` removed; (3) the asserts are plain `assert()` (owner-approved); since the Release follow-up they run in Debug builds only; (4) the backend skill's threading lines were corrected, since they told contributors to use the deleted `server_loop->defer`; (5) `end_party` logs the registered timer count. **Follow-ups (2026-12-08, owner request; the server runs on a Raspberry Pi):** (6) an idle cadence: the loop wakes every 5 ms only while a `ThreadTimer` is registered, otherwise every 1 s (Linux, idle: 198 → 1 wakes/s); (7) the production image is a Release build. See "Appendix: Phase 1 follow-ups". **Left for the owner:** the manual checks: LaunchParty reaction times on a real phone, and MemoryMixer's round result (~5 s, a host pause during it holds). |
 | 2a | Tick and countdown core: fixed-step `Game::advance`, `Countdown`, `Message.timer` in the protocol, pending-transition state changes (finished states are no longer leaked). Leaderboard and PartyPrep migrated | Not started | |
 | 2b | `MiniGame` lifecycle base (introduction/playing/ending/result, `send<T>`, `rank_by`) and a mechanical migration of all 11 minigames. Delete `ThreadTimer` | Not started | |
 | 2c | Backend-side scenarios: `ScenarioDirector`, scripted bot clients, a virtual game clock, `PP_SCENARIO` live mode, a headless doctest runner, and one scenario per minigame with expected placements | Not started | |
@@ -279,7 +279,7 @@ refactor.
 **Performance budget.** All parties now share one core. Every tick is small: ≤ 16 players, Box2D
 worlds of a few dozen bodies, payloads of 100–800 bytes. Rough estimate: tens of concurrent
 parties fit comfortably, even in today's Debug build. If the wake-duration log ever shows
-saturation, the first lever is a Release build (see "Findings not taken up"). The second is
+saturation, the first lever was a Release build (done after Phase 1, see "Findings not taken up"). The second is
 uWS's documented multi-loop model: one `App` per thread, with parties pinned to a loop. That's
 out of scope.
 
@@ -293,7 +293,11 @@ out of scope.
 
 ## Recommendation B — tick and countdown core (Phase 2a)
 
-**Ticks.** `GameLoop` calls `game->advance(elapsed_ms)` for every party on each wake. `Game`
+**Ticks.** `GameLoop` calls `game->advance(elapsed_ms)` for every party on each wake. Keep Phase
+1's idle cadence: the loop wakes every `LOOP_RESOLUTION` only while something is ticking and every
+`IDLE_RESOLUTION` (1 s) otherwise, because the server runs on a Raspberry Pi. So `GameLoop::resolution()`
+must also return `LOOP_RESOLUTION` while any party's current state has `tick_interval > 0` and isn't
+paused, and a state becoming current or being resumed must re-arm the loop at once. `Game`
 runs a **fixed-step accumulator** for its current state:
 
 ```cpp
@@ -866,8 +870,9 @@ behaves correctly.
     id can resolve to a new client in another party.
   - uWS `cork` batching isn't used. Phase 1 already removes the per-message `defer` allocation.
 - **Release build and server setup.**
-  - The production Dockerfile builds `Debug` (unoptimised Box2D and uWS). This is the first lever
-    if the Phase 1 wake-time log ever shows pressure.
+  - ~~The production Dockerfile builds `Debug`~~ **Done after Phase 1 (2026-12-08), owner
+    request:** the Dockerfile takes a `BUILD_TYPE` build arg, `Release` by default (the published
+    images), and `docker-compose-dev.yml` passes `Debug`.
   - `uWS::SSLApp` is used, but Conan's uSockets is built `with_ssl=False`, so it's a plain App;
     `uWS::App` would be honest.
   - The base image is Alpine 3.17.
@@ -1109,10 +1114,46 @@ marble_mania, teambased_pong, highway_hustle and memory_mixer gave 5 slow wakes 
 That's about one per game, each with a single timer registered: a one-off hitch, most likely
 when the intro timer starts the game and sets up its world or map. No steady-state tick went over
 10 ms. The sanitizer builds log 1–6 per game (worst 68 ms under ASan), as expected given how much
-slower those builds are. A Release build remains the first lever if this ever matters (see
-"Findings not taken up").
+slower those builds are. The production image has been a Release build since 2026-12-08 (see
+"Phase 1 follow-ups" below).
 
 The Docker check is a scratch loop: `docker build -t pp-backend-phase1 backend/`, then for each of
 10 games a fresh `docker run -d -p 17899:7899 pp-backend-phase1`,
 `npm run chaos -- --url ws://localhost:17899 --game <game> --players 3 --leave-window 12`, and
 `docker inspect` for the container state 3 s later.
+
+## Appendix: Phase 1 follow-ups (2026-12-08)
+
+Two owner-requested changes after Phase 1. The server runs on a Raspberry Pi and should only do
+work when someone hosts or plays.
+
+**Idle cadence** (`util/game_loop.h/.cpp`):
+- The loop timer wakes every `LOOP_RESOLUTION` (5 ms) only while at least one `ThreadTimer` is
+  registered, which means a minigame or leaderboard is running. Otherwise it wakes every
+  `IDLE_RESOLUTION` (1 s), just for the sweep and heartbeat tasks. That covers an idle server,
+  lobbies, and paused games, whose timers are unregistered while paused.
+- `GameLoop::add` switches back to 5 ms right away, so no timer is ever late because the loop was
+  idling. Leaving fast mode happens at the end of a wake that leaves no timers.
+- The switch is a `us_timer_set` on the same never-closed timer, which is safe on both backends:
+  - epoll: uSockets reads the timerfd before calling the callback, and the repeated
+    `EPOLL_CTL_ADD` fails harmlessly;
+  - kqueue: `EV_ADD` modifies the existing kevent.
+- `GameLoop::resolution()` is unit-tested. Phase 2a has to keep this rule; see Recommendation B.
+
+**Release production image** (`backend/dockerfile`):
+- A `BUILD_TYPE` build arg, `Release` by default. The publish workflows pass none, so the published
+  images are Release; `docker-compose-dev.yml` passes `Debug`.
+- Release defines `NDEBUG`, so the loop-thread asserts only run in Debug builds. None of them has
+  side effects.
+- The image went from 45.5 MB to 22.7 MB.
+
+**Measured** on the Release image (Docker Desktop, linux/arm64, the Pi's architecture). Wake-ups
+are the loop thread's voluntary context switches over 10 s:
+
+| Check | Always-5 ms loop (Debug) | Idle cadence + Release |
+|---|---|---|
+| Wake-ups/s, idle, no parties | 198 | **1** |
+| Wake-ups/s, idle after a game | 198 | **2** |
+| Wake-ups/s, during a 4-player marble_mania | 204 | 153 (the chaos client's random pauses idle the loop) |
+| 11 games: one full game + a host leave each, fresh container | — | 11/11 pass, 0 crashes, 0 timers left after every party end |
+| Slow wakes (> 10 ms) | 11–16 ms once per game (plain Debug, macOS) | 3 across 12 games: 11–19 ms, one-offs with a single timer registered |

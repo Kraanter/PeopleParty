@@ -118,14 +118,16 @@ during the grace period.
   `std::unique_ptr`/`make_unique` — don't treat that as license to introduce smart pointers
   elsewhere, follow the surrounding file
 - **Threading**: there is one thread. Socket callbacks and every timer run on the uWS event loop:
-  `GameLoop` (`util/game_loop.h`) drives everything from one uSockets timer (5 ms), so there are no
-  data races, no locks and no `defer`. `ThreadTimer` (`util/thread_timer.h`) — `setInterval(cb, ms)`,
+  `GameLoop` (`util/game_loop.h`) drives everything from one uSockets timer, so there are no
+  data races, no locks and no `defer`. It wakes every 5 ms while any timer is registered and every
+  1 s when none is (idle server, lobbies, paused games); registering a timer switches back at once. `ThreadTimer` (`util/thread_timer.h`) — `setInterval(cb, ms)`,
   `setTimeout(cb, ms)`, `clear()`, `pause()`, `resume()` — keeps its old name but spawns no thread:
   its callbacks run on the loop, and a cleared timer never fires again. Send through
   `party->send_gamestate()`/`send_message()`, which send directly. Never start a `std::thread`
   (`assert_loop_thread()` in sends, input, client create/remove and timer arming catches it), and
-  never end a party from a timer callback (asserted): only socket handlers and the sweep do. Still
-  `.clear()` every timer in the destructor
+  never end a party from a timer callback (asserted): only socket handlers and the sweep do. The
+  asserts run in Debug builds (local, sanitizer, `docker-compose-dev.yml`); the published Release
+  image compiles them out. Still `.clear()` every timer in the destructor
 - **Globals**: singletons in `backend/src/util/globals.h`, declared `inline`
   (`party_repository`, `client_repository`)
 - **Error handling**: no exceptions anywhere in `backend/src` — early `return` on null/failure.
@@ -365,7 +367,8 @@ proxy.
   `ctest --test-dir build` from `backend/`), not run in CI. Sends are direct and `Client::send` is a no-op without
   a socket, so tests can build parties with socket-less clients; drive timers by calling
   `GameLoop::run_due(now)` with a chosen time (`tests/game-loop-test.cpp`). The
-  Docker image builds only `--target PeopleParty-Backend`. For races and crashes use the sanitizer
+  Docker image builds only `--target PeopleParty-Backend`, as Release unless the `BUILD_TYPE`
+  build arg says otherwise (`docker-compose-dev.yml` passes `Debug`). For races and crashes use the sanitizer
   builds plus the chaos client (Development Workflows above)
 
 ---
@@ -424,7 +427,7 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
   `builder.CreateString(get_camel_case_name())`, never a hardcoded copy of the string.
   `npm run check:minigames` (and CI) catches all of these
 - Everything runs on the uWS loop thread, timer callbacks included — never start a thread, and
-  never end a party from inside a timer callback (both asserted)
+  never end a party from inside a timer callback (both asserted in Debug builds)
 - FlatBuffer strings/vectors must be created before the table that references them
 - `Number()` every FlatBuffer bigint, `decodeURI(x.name() || '')` every FlatBuffer string, and
   read unions via `readPayload`/`readUnion`, on the frontend

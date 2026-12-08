@@ -15,8 +15,12 @@
 
 using LoopTimerId = std::uint64_t;  // 0 = none
 
-// How often the loop wakes to run due timers
+// How often the loop wakes while any ThreadTimer is registered (a minigame or leaderboard runs)
 inline constexpr int LOOP_RESOLUTION = 5 MILLISECONDS;
+// How often it wakes with no ThreadTimer registered (idle server, lobbies): only the built-in
+// tasks need it then. Registering a timer switches back to LOOP_RESOLUTION at once, so a timer is
+// never late because the loop was idling. Socket input never waits for a wake.
+inline constexpr int IDLE_RESOLUTION = 1 SECONDS;
 // A wake taking longer than this is logged: it delays every party on the server
 inline constexpr int SLOW_WAKE_WARNING = 10 MILLISECONDS;
 // An interval that fell behind fires at most this often per wake; the rest of the backlog is dropped
@@ -43,6 +47,8 @@ public:
 
     // Registered ThreadTimer entries (built-in tasks not counted)
     static std::size_t timer_count();
+    // The wake interval the loop should run at now: LOOP_RESOLUTION or IDLE_RESOLUTION
+    static int resolution();
     // True while a ThreadTimer callback runs: a party must never be ended from there
     static bool in_timer_callback();
     // True on the loop thread, and also before start() (WebSocket constructor, Tests)
