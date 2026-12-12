@@ -1,12 +1,12 @@
 #include "partyprep.h"
 #include "../game.h"
 
-PartyPrep::PartyPrep(Game *game) : GameState(game) {
-    send_host_party_settings();
+PartyPrep::PartyPrep(Game *game) : GameState(game, 0) {
 }
 
-void PartyPrep::finished() {
-    game->nextGameState<decltype(*this)>();
+void PartyPrep::start() {
+    send_host_party_settings();
+    send_lobby_state();
 }
 
 void PartyPrep::process_input(const Message* payload, Client* from) {
@@ -98,7 +98,7 @@ void PartyPrep::send_host_party_settings() {
     game->party->send_party_prep([](Client* client) { return client->party->host == client; }, builder, partyPrepPayload.Union());
 }
 
-void PartyPrep::update(int delta_time) {
+void PartyPrep::send_lobby_state() {
      send_host_information();
      for (Client* client: game->get_clients()) {
          send_player_information(client->client_id);
@@ -106,11 +106,11 @@ void PartyPrep::update(int delta_time) {
 }
 
 void PartyPrep::clients_changed(int client_id, bool joined) {
-    update(0);
+    send_lobby_state();
 }
 
 void PartyPrep::client_resumed(Client* client) {
-    update(0);
+    send_lobby_state();
     if (client->isHost) {
         send_host_party_settings();
     }

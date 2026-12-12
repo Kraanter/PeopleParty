@@ -1,52 +1,24 @@
 #include "teambased_pong_minigame.h"
 #include "../../game.h"
+#include "../../util/random.h"
+#include "../../util/ranking.h"
 #include <algorithm>
-#include <random>
 
-TeambasedPong_MiniGame::TeambasedPong_MiniGame(Game* game) : MiniGame(game) {
+// ~30 fps physics and updates
+TeambasedPong_MiniGame::TeambasedPong_MiniGame(Game* game) : MiniGame(game, 33 MILLISECONDS) {
     min_players = 2;
     max_players = -1; // No limit
-
-    delta_time = floor(1000 / target_fps);
+    result_duration = 6 SECONDS;
 }
 
 TeambasedPong_MiniGame::~TeambasedPong_MiniGame() {
-    introduction_timer.clear();
-    minigame_timer.clear();
-    result_timer.clear();
-    
     if (map) {
         delete map;
         map = nullptr;
     }
 }
 
-void TeambasedPong_MiniGame::start_introduction() {
-    send_minigame_introduction(
-        get_camel_case_name(),
-        introduction_time,
-        get_display_name(),
-        get_description()
-    );
-    
-    introduction_timer.setInterval([this]() {
-        introduction_update(500 MILLISECONDS);
-    }, 500 MILLISECONDS);
-}
-
-void TeambasedPong_MiniGame::introduction_update(int delta_time) {
-    // Introduction countdown logic
-    introduction_time -= delta_time;
-    
-    if (introduction_time <= 0) {
-        introduction_timer.clear();
-        start_minigame();
-    }
-
-    send_minigame_introduction(get_camel_case_name(), introduction_time, get_display_name(), get_description());
-}
-
-void TeambasedPong_MiniGame::start_minigame() {
+void TeambasedPong_MiniGame::on_start() {
     // Create players from current game clients
     players.clear();
     active_players.clear();
@@ -65,15 +37,13 @@ void TeambasedPong_MiniGame::start_minigame() {
     // Start first round
     current_round = 0;
     start_new_round();
-    
-    // Start update loop
-    minigame_timer.setInterval([this]() { update(delta_time); }, delta_time);
 }
 
 void TeambasedPong_MiniGame::start_new_round() {
     current_round++;
     remaining_round_time = round_prep_time;
     current_phase = PongPhase::ROUND_PREP;
+    countdown.start(round_prep_time);
     
     // Use the pre-assigned next teams as current teams
     teamA_clients = next_teamA_clients;
@@ -89,9 +59,7 @@ void TeambasedPong_MiniGame::prepare_next_round_teams() {
     
     // Shuffle active players
     std::vector<Client*> shuffled_players = active_players;
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::shuffle(shuffled_players.begin(), shuffled_players.end(), gen);
+    pp::shuffle(shuffled_players.begin(), shuffled_players.end());
     
     // Split into two teams
     int half = shuffled_players.size() / 2;
@@ -145,7 +113,7 @@ void TeambasedPong_MiniGame::calculate_team_input() {
     }
 }
 
-void TeambasedPong_MiniGame::update(int delta_time) {
+void TeambasedPong_MiniGame::on_tick(int delta_time) {
     switch (current_phase) {
         case PongPhase::ROUND_PREP:
             update_round_prep_phase(delta_time);
@@ -174,6 +142,7 @@ void TeambasedPong_MiniGame::update_round_prep_phase(int delta_time) {
         
         current_phase = PongPhase::PLAYING;
         remaining_round_time = round_time;
+        countdown.start(round_time);
         
         send_host_update();
         for (auto client : game->get_clients()) {
@@ -231,7 +200,8 @@ void TeambasedPong_MiniGame::update_round_result_phase(int delta_time) {
     if (remaining_round_time <= 0) {
         // Check if game is over or continue to next round
         if (active_players.size() <= 1) {
-            start_result();
+            end_game();
+            return;
         } else {
             start_new_round();
         }
@@ -241,6 +211,7 @@ void TeambasedPong_MiniGame::update_round_result_phase(int delta_time) {
 void TeambasedPong_MiniGame::end_current_round(Team winning_team) {
     current_phase = PongPhase::ROUND_RESULT;
     remaining_round_time = round_result_time; // Reset timer for round result phase
+    countdown.start(round_result_time);
     last_round_winner = winning_team;
     
     // Update player match counts
@@ -289,60 +260,19 @@ void TeambasedPong_MiniGame::end_current_round(Team winning_team) {
     send_round_result();
 }
 
-void TeambasedPong_MiniGame::start_result() {
-    minigame_timer.clear();
-    
-    // TODO: Send result data to clients
-    for (auto client : game->get_clients()) {
-        send_result_data(client->client_id);
-    }
-    
-    result_timer.setTimeout([this]() {
-        finished();
-    }, result_time);
-}
-
-void TeambasedPong_MiniGame::pause() {
-    introduction_timer.pause();
-    minigame_timer.pause();
-    result_timer.pause();
-}
-
-void TeambasedPong_MiniGame::resume() {
-    introduction_timer.resume();
-    minigame_timer.resume();
-    result_timer.resume();
-}
-
 std::vector<std::pair<Client*, int>> TeambasedPong_MiniGame::getMinigameResult() {
-    std::vector<std::pair<Client*, int>> results;
-    
     // Convert players map to vector for sorting
     std::vector<TeambasedPong_Player> player_list;
     for (auto& pair : players) {
         player_list.push_back(pair.second);
     }
     
-    // Sort by played_matches (descending)
-    std::sort(player_list.begin(), player_list.end());
-    
-    // Assign placements (players with same matches get same placement)
-    int current_placement = 1;
-    int last_matches = -1;
-    int players_with_same_placement = 0;
-    
-    for (auto& player : player_list) {
-        if (player.played_matches != last_matches) {
-            current_placement += players_with_same_placement;
-            players_with_same_placement = 0;
-            last_matches = player.played_matches;
-        }
-        
-        results.push_back({player.client, current_placement});
-        players_with_same_placement++;
-    }
-    
-    return results;
+    // More matches won = higher ranking (players with same matches get same placement)
+    return rank_by(player_list,
+        [](const TeambasedPong_Player& player) { return player.client; },
+        [](const TeambasedPong_Player& a, const TeambasedPong_Player& b) {
+            return a.played_matches > b.played_matches;
+        });
 }
 
 void TeambasedPong_MiniGame::process_input(const MiniGamePayloadType* payload, Client* from) {
@@ -550,7 +480,7 @@ void TeambasedPong_MiniGame::send_round_result() {
     game->party->send_gamestate([](Client* client) { return client == client; }, builder, gameStatePayload.Union());
 }
 
-void TeambasedPong_MiniGame::send_result_data(int client_id) {
+void TeambasedPong_MiniGame::send_results() {
     flatbuffers::FlatBufferBuilder builder;
     
     // Get the minigame results

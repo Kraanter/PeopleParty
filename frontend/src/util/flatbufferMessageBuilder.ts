@@ -7,7 +7,13 @@ export const buildMessage = (
   messageType: MessageType,
   payloadType: Payload
 ) => {
-  const message = Message.createMessage(builder, messageType, payloadType, miniGamePayload)
+  // start/add/end instead of Message.createMessage: flatc doesn't generate that helper for a table
+  // with a table field (Message.timer), and these calls keep working when Message gets new fields
+  Message.startMessage(builder)
+  Message.addType(builder, messageType)
+  Message.addPayloadType(builder, payloadType)
+  Message.addPayload(builder, miniGamePayload)
+  const message = Message.endMessage(builder)
   builder.finish(message)
   return builder.asUint8Array()
 }

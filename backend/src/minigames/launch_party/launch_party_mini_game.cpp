@@ -2,68 +2,30 @@
 // Created by itssiem on 5/31/24.
 //
 
-#include <random>
 #include "launch_party_mini_game.h"
 #include "../../game.h"
+#include "../../util/random.h"
+#include "../../util/ranking.h"
 
-LaunchParty_Minigame::LaunchParty_Minigame(Game *game) : MiniGame(game) {
-    std::vector<Client*> clients;
-    for (auto client : game->get_clients()) {
-        if (client->isHost) {
-            host = client;
-        }
-    }
+LaunchParty_Minigame::LaunchParty_Minigame(Game *game) : MiniGame(game, 100 MILLISECONDS) {
+    result_duration = 10 SECONDS;
 }
 
-LaunchParty_Minigame::~LaunchParty_Minigame() {
-    introduction_timer.clear();
-    minigame_timer.clear();
-    result_timer.clear();
-    timer.clear();
+void LaunchParty_Minigame::on_start() {
+    start_round();
 }
 
-void LaunchParty_Minigame::start_introduction() {
-    update_interval = 500 MILLISECONDS;
-    introduction_timer.setInterval([this]() { introduction_update(update_interval); }, update_interval);
-}
-
-void LaunchParty_Minigame::pause() {
-    minigame_timer.pause();
-    result_timer.pause();
-    timer.pause();
-    minigame_timer.pause();
-}
-
-void LaunchParty_Minigame::resume() {
-    minigame_timer.resume();
-    result_timer.resume();
-    timer.resume();
-    minigame_timer.resume();
-}
-
-void LaunchParty_Minigame::introduction_update(int delta_time) {
-    introduction_time -= delta_time;
-
-    if (introduction_time <= 0) {
-        introduction_timer.clear();
-        start_minigame();
-        return;
-    }
-
-    send_minigame_introduction(get_camel_case_name(), introduction_time, get_display_name(), get_description());
-}
-
-void LaunchParty_Minigame::start_minigame() {
+// A practice round, then the real one (was start_minigame)
+void LaunchParty_Minigame::start_round() {
+    phase = 0;
     lights_time = 4 SECONDS;
     wait_time = 5 SECONDS;
-    result_time = 10 SECONDS;
-    wait_for_green_time = 1500 + (std::rand() % (4000 - 1500 + 1));
+    wait_for_green_time = pp::random_int(1500 MILLISECONDS, 4 SECONDS);
+    countdown.start(4 SECONDS);
 
     if (practice_round) {
-        for (auto client : game->get_clients()) {
-            if (!client->isHost) {
-                players[client].reaction_time = -10000;
-            }
+        for (Client* client : MiniGame::players()) {
+            players[client].reaction_time = -10000;
         }
     } else {
         // resets the player ui
@@ -72,40 +34,30 @@ void LaunchParty_Minigame::start_minigame() {
             send_player_data(player.first);
         }
     }
-
-    minigame_timer.setInterval([this]() { update(100 MILLISECONDS); }, 100 MILLISECONDS);
 }
 
-void LaunchParty_Minigame::update(int delta_time) {
+void LaunchParty_Minigame::on_tick(int delta_time) {
     if (phase == 0) {
         lights_time -= delta_time;
 
-        send_lights_data(host->client_id, (4 SECONDS - lights_time) / 1000);
-        for (auto &player : players) {
-            send_lights_data(player.first->client_id, (4 SECONDS - lights_time) / 1000);
-        }
+        send_lights((4 SECONDS - lights_time) / 1000);
 
         if (lights_time <= 0) {
             phase = 1;
-            reaction_time = std::chrono::steady_clock::now();
-            send_lights_data(host->client_id, 4);
-            for (auto &player : players) {
-                send_lights_data(player.first->client_id, 4);
-            }
+            // the wait for green is random: its length stays secret
+            countdown.start_hidden(wait_for_green_time);
+            reaction_time = game->clock_ms();
+            send_lights(4);
         }
     } else if (phase == 1) {
         wait_for_green_time -= delta_time;
-        send_lights_data(host->client_id, 4);
-        for (auto &player : players) {
-            send_lights_data(player.first->client_id, 4);
-        }
+        send_lights(4);
 
         if (wait_for_green_time <= 0) {
-            send_lights_data(host->client_id, 5);
-            for (auto &player : players) {
-                send_lights_data(player.first->client_id, 5);
-            }
-            reaction_time = std::chrono::steady_clock::now();
+            // start the green timer first, so the green-light message carries it
+            countdown.start(5 SECONDS);
+            send_lights(5);
+            reaction_time = game->clock_ms();
             phase = 2;
         }
     } else if (phase == 2) {
@@ -118,33 +70,41 @@ void LaunchParty_Minigame::update(int delta_time) {
                 }
             }
 
-            minigame_timer.clear();
-            phase = 0;
-            start_result();
+            if (!practice_round) {
+                end_game();
+                return;
+            }
+
+            // the practice round's result, then the real round
+            phase = 3;
+            practice_result_time = 5 SECONDS;
+            countdown.start(5 SECONDS);
+            send_results();
+        }
+    } else if (phase == 3) {
+        practice_result_time -= delta_time;
+
+        if (practice_result_time <= 0) {
+            practice_round = false;
+            start_round();
         }
     }
 }
 
-void LaunchParty_Minigame::start_result() {
-    send_result_data(host->client_id);
+void LaunchParty_Minigame::send_results() {
+    Client* host_client = host();
+    if (host_client) send_result_data(host_client->client_id);
     for (auto &player : players) {
         send_result_data(player.first->client_id);
-    }
-
-    if (practice_round) {
-        result_timer.setTimeout([this]() {
-            practice_round = false;
-            start_minigame();
-        }, 5 SECONDS);
-    } else {
-        result_timer.setTimeout([this]() {
-            finished();
-        }, result_time);
     }
 }
 
 void LaunchParty_Minigame::process_input(const MiniGamePayloadType *payload, Client *from) {
-    if (players[from].reaction_time != -10000) {
+    auto it = players.find(from);
+    if (it == players.end()) return;  // not playing (the host, or a late joiner)
+    LaunchParty_Player_Data &player = it->second;
+
+    if (player.reaction_time != -10000) {
         return;
     }
     switch(payload->gamestatetype()) {
@@ -153,25 +113,32 @@ void LaunchParty_Minigame::process_input(const MiniGamePayloadType *payload, Cli
 
             // to calculate the network delay
             if (phase == 1 && !input->pressed()) {
-                auto t_end = std::chrono::steady_clock::now();
-                players[from].lag_time = std::chrono::duration<double, std::milli>(t_end - reaction_time).count();
+                player.lag_time = static_cast<int>(game->clock_ms() - reaction_time);
             }
 
             if (input->pressed()) {
                 if (phase == 0 || phase == 1) {
-                    players[from].reaction_time = -wait_for_green_time;
+                    player.reaction_time = -wait_for_green_time;
                     send_player_data(from);
-                    players[from].reaction_time = 5 SECONDS + wait_for_green_time;
+                    player.reaction_time = 5 SECONDS + wait_for_green_time;
                 }
                 if (phase == 2) {
-                    auto t_end = std::chrono::steady_clock::now();
-                    int difference_ms = std::chrono::duration<double, std::milli>(t_end - reaction_time).count();
+                    int difference_ms = static_cast<int>(game->clock_ms() - reaction_time);
 
-                    players[from].reaction_time = difference_ms - players[from].lag_time;
+                    player.reaction_time = difference_ms - player.lag_time;
                     send_player_data(from);
                 }
             }
         }
+    }
+}
+
+// The lights to the host and every player
+void LaunchParty_Minigame::send_lights(int lights_on) {
+    Client* host_client = host();
+    if (host_client) send_lights_data(host_client->client_id, lights_on);
+    for (auto &player : players) {
+        send_lights_data(player.first->client_id, lights_on);
     }
 }
 
@@ -226,30 +193,10 @@ void LaunchParty_Minigame::send_result_data(int client_id) {
 
 
 std::vector<std::pair<Client *, int>> LaunchParty_Minigame::getMinigameResult() {
-    std::vector<Client*> local_players;
-    for (auto &player : this->players) {
-        local_players.push_back(player.first);
-    }
-
-    sort(local_players.begin(), local_players.end(), [&](Client *a, Client *b) {
-        if (players[a].reaction_time == players[b].reaction_time)  {
-            return true;
-        }
-        return players[a].reaction_time < players[b].reaction_time;
-    });
-
-
-    // give placement to players (players can have the same placement)
-    std::vector<std::pair<Client *, int>> result;
-    for (int i = 0; i < local_players.size(); i++) {
-        // if the reaction_time value of the previous player is the same, give the same placement as previous player
-        if (i != 0 && players[local_players[i]].reaction_time == players[local_players[i - 1]].reaction_time ) {
-            int previous_placement = result[i - 1].second;
-            result.push_back(std::make_pair(local_players[i], previous_placement));
-        } else {
-            result.push_back(std::make_pair(local_players[i], i + 1));
-        }
-    }
-    return result;
+    // fastest reaction_time first, equal times share a placement
+    std::vector<std::pair<Client*, LaunchParty_Player_Data>> entries(players.begin(), players.end());
+    return rank_by(entries,
+                   [](const auto& entry) { return entry.first; },
+                   [](const auto& a, const auto& b) { return a.second.reaction_time < b.second.reaction_time; });
 }
 

@@ -1,5 +1,7 @@
 #include "websocket.h"
 
+#include <cstdlib>
+
 #include "client.h"
 #include "util/flatbuffer/flatbuffer_message_builder.h"
 #include "util/globals.h"
@@ -130,12 +132,29 @@ bool is_numeric(const std::string &s) {
   return !s.empty() && std::all_of(s.begin(), s.end(), ::isdigit);
 }
 
+// The port to listen on: PP_PORT if set (the test runner gives every backend its own port),
+// otherwise DEFAULT_PORT, which nginx and the compose files expect
+int listen_port() {
+  const char *value = std::getenv("PP_PORT");
+  if (value == nullptr || *value == '\0') return DEFAULT_PORT;
+
+  char *end = nullptr;
+  long port = std::strtol(value, &end, 10);
+  if (*end != '\0' || port < 1 || port > 65535) {
+    std::cout << "invalid PP_PORT '" << value << "', using " << DEFAULT_PORT << std::endl;
+    return DEFAULT_PORT;
+  }
+  return (int) port;
+}
+
 void WebSocket::init() {
   // One thread for everything: the timer on this thread's uWS loop (the one the App below runs on)
-  // drives every ThreadTimer and these tasks
+  // drives every game's tick and these tasks
   GameLoop::start();
   GameLoop::every(HEARTBEAT_INTERVAL, send_heart_beats);
   GameLoop::every(1 SECONDS, sweep_detached_clients);
+
+  const int port = listen_port();
 
   uWS::SSLApp()
       // Catch all route
@@ -326,10 +345,12 @@ void WebSocket::init() {
                [](auto *ws, int code, std::string_view /*message*/) {
                  detach_client(ws, code);
                }})
-      .listen(7899,
-              [](auto *listen_socket) {
+      .listen(port,
+              [port](auto *listen_socket) {
                 if (listen_socket) {
-                  std::cout << "Listening on port " << 7899 << std::endl;
+                  std::cout << "Listening on port " << port << std::endl;
+                } else {
+                  std::cout << "failed to listen on port " << port << std::endl;
                 }
               })
       .run();

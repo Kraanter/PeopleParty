@@ -72,22 +72,3 @@ bool PartySettings::IsMiniGameEnabled(std::string name) {
     }
     return false;
 }
-
-std::string PartySettings::GetRandomMiniGame() {
-    std::vector<std::string> enabled_minigames;
-    for (auto &minigame : this->minigames) {
-        if (minigame->enabled) {
-            enabled_minigames.push_back(minigame->name);
-        }
-    }
-
-    if (enabled_minigames.empty()) {
-        return "";
-    }
-
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_int_distribution<> dis(0, enabled_minigames.size() - 1);
-
-    return enabled_minigames[dis(gen)];
-}

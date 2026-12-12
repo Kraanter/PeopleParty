@@ -3,13 +3,16 @@
 #include "shell_shuffle_mini_game.h"
 #include "../../game.h"
 #include "../../util/globals.h"
+#include "../../util/random.h"
+#include "../../util/ranking.h"
 #include <cmath>
 #include <climits>
 
-ShellShuffle_MiniGame::ShellShuffle_MiniGame(Game* game) : MiniGame(game)
+ShellShuffle_MiniGame::ShellShuffle_MiniGame(Game* game) : MiniGame(game, 50 MILLISECONDS)
 {
     min_players = 1;
     max_players = -1;
+    result_duration = 6 SECONDS;
 
     current_phase = ShellShuffle_Phase::REVEAL;
     current_round = 0;
@@ -24,47 +27,11 @@ ShellShuffle_MiniGame::ShellShuffle_MiniGame(Game* game) : MiniGame(game)
     guess_time = 8 SECONDS;
     total_swaps = 5;
     num_cups = 3;
-
-    rng = std::mt19937(std::random_device{}());
-}
-
-ShellShuffle_MiniGame::~ShellShuffle_MiniGame()
-{
-    introduction_timer.clear();
-    timer.clear();
-    result_timer.clear();
-}
-
-// ─── Introduction ────────────────────────────────────────────────────────────
-
-void ShellShuffle_MiniGame::start_introduction()
-{
-    update_interval = 500 MILLISECONDS;
-    introduction_timer.setInterval([this]()
-    {
-        introduction_update(update_interval);
-    }, update_interval);
-}
-
-void ShellShuffle_MiniGame::introduction_update(int dt)
-{
-    introduction_time -= dt;
-    send_minigame_introduction(
-        get_camel_case_name(),
-        introduction_time,
-        get_display_name(),
-        get_description()
-    );
-    if (introduction_time <= 0)
-    {
-        introduction_timer.clear();
-        start_minigame();
-    }
 }
 
 // ─── Game start ──────────────────────────────────────────────────────────────
 
-void ShellShuffle_MiniGame::start_minigame()
+void ShellShuffle_MiniGame::on_start()
 {
     for (auto* client : game->get_clients())
     {
@@ -77,17 +44,11 @@ void ShellShuffle_MiniGame::start_minigame()
     set_difficulty(current_round);
     reset_cups();
     start_reveal_phase();
-
-    update_interval = 50 MILLISECONDS;
-    timer.setInterval([this]()
-    {
-        update(update_interval);
-    }, update_interval);
 }
 
 // ─── Main update loop ────────────────────────────────────────────────────────
 
-void ShellShuffle_MiniGame::update(int dt)
+void ShellShuffle_MiniGame::on_tick(int dt)
 {
     switch (current_phase)
     {
@@ -161,6 +122,7 @@ void ShellShuffle_MiniGame::start_reveal_phase()
 {
     current_phase = ShellShuffle_Phase::REVEAL;
     remaining_time = reveal_time;
+    countdown.start(reveal_time);
     send_all_player_updates();
 }
 
@@ -168,6 +130,7 @@ void ShellShuffle_MiniGame::start_shuffle_phase()
 {
     current_phase = ShellShuffle_Phase::SHUFFLE;
     remaining_time = -1;
+    countdown.stop();
     swaps_remaining = total_swaps;
     swap_cup_a = -1;
     swap_cup_b = -1;
@@ -179,6 +142,7 @@ void ShellShuffle_MiniGame::start_guess_phase()
 {
     current_phase = ShellShuffle_Phase::GUESS;
     remaining_time = guess_time;
+    countdown.start(guess_time);
     send_all_player_updates();
 }
 
@@ -186,6 +150,7 @@ void ShellShuffle_MiniGame::start_round_result_phase()
 {
     current_phase = ShellShuffle_Phase::ROUND_RESULT;
     remaining_time = round_result_time;
+    countdown.start(round_result_time);
 
     // Determine correct position and evaluate guesses
     int ball_pos = get_ball_position_index();
@@ -208,7 +173,8 @@ void ShellShuffle_MiniGame::process_round_end()
 {
     if (count_active_players() <= 1)
     {
-        start_result();
+        end_game();
+        return;
     }
     else
     {
@@ -223,18 +189,6 @@ void ShellShuffle_MiniGame::start_next_round()
     reset_cups();
     reset_player_guesses();
     start_reveal_phase();
-}
-
-// ─── Result ──────────────────────────────────────────────────────────────────
-
-void ShellShuffle_MiniGame::start_result()
-{
-    timer.clear();
-    send_result_data();
-    result_timer.setTimeout([this]()
-    {
-        finished();
-    }, 6 SECONDS);
 }
 
 // ─── Cup animation ───────────────────────────────────────────────────────────
@@ -283,14 +237,13 @@ void ShellShuffle_MiniGame::start_next_swap()
     if (cups.size() < 2) return;
 
     int a, b;
-    std::uniform_int_distribution<int> dist(0, (int)cups.size() - 1);
 
     // Avoid repeating the same pair as last swap if possible
     int attempts = 0;
     do
     {
-        a = dist(rng);
-        b = dist(rng);
+        a = pp::random_int(0, (int)cups.size() - 1);
+        b = pp::random_int(0, (int)cups.size() - 1);
         attempts++;
     } while (a == b && attempts < 10);
 
@@ -385,7 +338,7 @@ void ShellShuffle_MiniGame::reset_cups()
     }
 
     // Randomly assign which cup starts with the ball
-    ball_cup_id = std::uniform_int_distribution<int>(0, num_cups - 1)(rng);
+    ball_cup_id = pp::random_int(0, num_cups - 1);
 }
 
 void ShellShuffle_MiniGame::reset_player_guesses()
@@ -569,7 +522,9 @@ void ShellShuffle_MiniGame::send_round_result_to_host()
     );
 }
 
-void ShellShuffle_MiniGame::send_result_data()
+// ─── Result ──────────────────────────────────────────────────────────────────
+
+void ShellShuffle_MiniGame::send_results()
 {
     auto result = getMinigameResult();
 
@@ -616,37 +571,22 @@ void ShellShuffle_MiniGame::send_result_data()
 
 std::vector<std::pair<Client*, int>> ShellShuffle_MiniGame::getMinigameResult()
 {
-    // Sort players: those who lasted longer rank higher
-    std::vector<ShellShuffle_Player*> sorted;
-    sorted.reserve(players.size());
-    for (auto& [id, player] : players)
+    std::vector<const ShellShuffle_Player*> list;
+    list.reserve(players.size());
+    for (const auto& [id, player] : players)
     {
-        sorted.push_back(&player);
+        list.push_back(&player);
     }
 
-    std::sort(sorted.begin(), sorted.end(), [](const ShellShuffle_Player* a, const ShellShuffle_Player* b)
-    {
-        int ra = (a->finished_round == -1) ? INT_MAX : a->finished_round;
-        int rb = (b->finished_round == -1) ? INT_MAX : b->finished_round;
-        return ra > rb;
-    });
-
-    std::vector<std::pair<Client*, int>> results;
-    results.reserve(sorted.size());
-
-    int placement = 1;
-    for (int i = 0; i < (int)sorted.size(); i++)
-    {
-        if (i > 0)
+    // Those who lasted longer rank higher: survivors (finished_round -1) first
+    return rank_by(list,
+        [](const ShellShuffle_Player* p) { return p->client; },
+        [](const ShellShuffle_Player* a, const ShellShuffle_Player* b)
         {
-            int prev_r = (sorted[i-1]->finished_round == -1) ? INT_MAX : sorted[i-1]->finished_round;
-            int curr_r = (sorted[i]->finished_round == -1)   ? INT_MAX : sorted[i]->finished_round;
-            if (curr_r != prev_r) placement = i + 1;
-        }
-        results.push_back({sorted[i]->client, placement});
-    }
-
-    return results;
+            int ra = (a->finished_round == -1) ? INT_MAX : a->finished_round;
+            int rb = (b->finished_round == -1) ? INT_MAX : b->finished_round;
+            return ra > rb;
+        });
 }
 
 std::string ShellShuffle_MiniGame::get_display_name() { return "Shell Shuffle"; }
@@ -654,17 +594,3 @@ std::string ShellShuffle_MiniGame::get_camel_case_name() { return "shellShuffle"
 std::string ShellShuffle_MiniGame::get_description() { return "Watch which cup hides the ball, then track it through the shuffle!"; }
 
 void ShellShuffle_MiniGame::clients_changed(int client_id, bool joined) { }
-
-void ShellShuffle_MiniGame::pause()
-{
-    introduction_timer.pause();
-    timer.pause();
-    result_timer.pause();
-}
-
-void ShellShuffle_MiniGame::resume()
-{
-    introduction_timer.resume();
-    timer.resume();
-    result_timer.resume();
-}

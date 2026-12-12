@@ -10,13 +10,12 @@ static constexpr float WALL_RESTITUTION = 0.3f;
 // World units per second at full joystick deflection during placement
 static constexpr float PLACEMENT_SPEED = 250.0f;
 
-MarbleManiaMap::MarbleManiaMap(const Vector2D& worldMin, const Vector2D& worldMax, float finishLineY, float finishLineOffset, unsigned int mapSeed)
+MarbleManiaMap::MarbleManiaMap(const Vector2D& worldMin, const Vector2D& worldMax, float finishLineY, float finishLineOffset)
 : world_(b2Vec2(0.0f, 5.0f)) // normal is 9.8, but then the marbles fall too fast
 , worldMin_(worldMin)
 , worldMax_(worldMax)
 , finishLineY_(finishLineY)
 , finishLineOffset_(finishLineOffset)
-, mapSeed_(mapSeed)
 {
     createWorldBounds_();
     generateObstacles_();
@@ -57,7 +56,7 @@ void MarbleManiaMap::createWorldBounds_() {
 void MarbleManiaMap::generateObstacles_() {
     // Create map generator
     float marbleRadius = 15.0f;  // Should match marble radius
-    MarbleManiaMapGenerator generator(worldMin_.x, worldMax_.x, worldMin_.y, worldMax_.y, marbleRadius, mapSeed_);
+    MarbleManiaMapGenerator generator(worldMin_.x, worldMax_.x, worldMin_.y, worldMax_.y, marbleRadius);
     
     // Optional: customize generation parameters
     generator.SetObstacleDensity(0.00003f);  // Very sparse obstacle placement

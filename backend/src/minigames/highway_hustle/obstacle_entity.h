@@ -3,6 +3,7 @@
 
 #include <utility>
 #include "../../util/math/base_entity.h"
+#include "../../util/random.h"
 #include <string>
 #include <algorithm>
 
@@ -13,7 +14,7 @@ public:
 public:
     Obstacle_Entity() : Base_Entity() {};
     Obstacle_Entity(Vector2D pos, Vector2D vel) : Base_Entity(pos, vel) {
-        car_type = std::rand() % 13; // give random type (0-12)
+        car_type = pp::random_int(0, 12); // give random type (0-12)
         set_dimensions(car_type);
     };
     void update(unsigned long delta_time) {

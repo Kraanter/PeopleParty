@@ -10,24 +10,17 @@
 class MemoryMixer_MiniGame : public MiniGame {
 public:
     MemoryMixer_MiniGame(Game* game);
-    ~MemoryMixer_MiniGame();
-    void start_introduction() override;
-    void start_minigame() override;
-    void start_result() override;
-    void pause() override;
-    void resume() override;
-    void update(int delta_time) override;
-    void introduction_update(int delta_time);
     std::vector<std::pair<Client *, int>> getMinigameResult() override;
     void clients_changed(int client_id, bool joined) override;
     std::string get_display_name() override;
     std::string get_camel_case_name() override;
     std::string get_description() override;
+protected:
+    void on_start() override;
+    void on_tick(int delta_time) override;
+    void send_results() override;
 private:
     std::map<int, MemoryMixer_Player> players;
-    Client* host;
-    ThreadTimer introduction_timer;
-    ThreadTimer results_timer;
     int remaining_time;
     int max_on_card;
     int grid_size;

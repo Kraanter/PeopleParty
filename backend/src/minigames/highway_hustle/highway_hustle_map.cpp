@@ -1,4 +1,5 @@
 #include "highway_hustle_map.h"
+#include "../../util/random.h"
 
 HighwayHustle_Map::HighwayHustle_Map(float x, float y) {
     map_height = y;
@@ -118,7 +119,7 @@ void HighwayHustle_Map::update_obstacles(unsigned long delta_time) {
 
     // create new obstacles
     if (obstacles.size() < 50) {
-        if ((float)std::rand() / RAND_MAX < 0.0050f + (float)(distance_travelled / 90) / (float)4000) {
+        if ((float) pp::random_unit() < 0.0050f + (float)(distance_travelled / 90) / (float)4000) {
             create_obstacle();
         }
     }
@@ -141,7 +142,7 @@ void HighwayHustle_Map::update_obstacles(unsigned long delta_time) {
 
 void HighwayHustle_Map::create_obstacle() {
     // give random Y position
-    int random_index = std::rand() % y_positions.size();
+    int random_index = pp::random_int(0, (int) y_positions.size() - 1);
     int random_y = y_positions[random_index];
 
     Vector2D position = Vector2D(map_width + 5, random_y);

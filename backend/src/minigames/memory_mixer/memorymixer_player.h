@@ -2,24 +2,25 @@
 #define MEMORYMIXER_PLAYER_H
 
 
-#include <chrono>
+#include <cstdint>
+
+class Client;
 
 class MemoryMixer_Player {
 public:
-    MemoryMixer_Player();
-    MemoryMixer_Player(int client_id);
+    MemoryMixer_Player(Client* client);
 public:
+    Client* client;
     int client_id;
     int submitted_x;
     int submitted_y;
     bool hasSubmitted();
     int finished_round;
     bool eliminated;
-    unsigned long submitted_time = std::chrono::system_clock::now().time_since_epoch().count();
+    std::int64_t submitted_time = 0; // game->clock_ms() of the last submission
 private:
 public:
-    void submit(int x, int y);
-    bool operator<(const MemoryMixer_Player& other) const;
+    void submit(int x, int y, std::int64_t now);
 };
 
 #endif //MEMORYMIXER_PLAYER_H

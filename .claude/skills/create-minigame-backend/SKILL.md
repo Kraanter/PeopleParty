@@ -5,6 +5,18 @@ description: "Implement the C++ backend for a new PeopleParty minigame. Use when
 
 # Create Minigame Backend
 
+> **Lifecycle changed (Phase 2b) — follow `docs/backend-infrastructure-plan.md`, not the code
+> samples below.** `ThreadTimer`, `start_introduction`/`start_minigame`/`start_result`,
+> `pause`/`resume`, `update`/`update_interval` and `send_minigame_introduction` are gone. A minigame
+> now declares its tick (`: MiniGame(game, 33)`), implements `on_start()`, `on_tick(int dt)`,
+> `send_results()`, `process_input(const MiniGamePayloadType*, Client*)` and `getMinigameResult()`,
+> and calls `end_game(linger)` when it's over; the base runs the intro, the result screen and pause.
+> Send with `send<T>(filter, builder, payload)`, rank with `rank_by` (`util/ranking.h`), draw random
+> numbers with `pp::` (`util/random.h`) and read time with `game->clock_ms()`. `CLAUDE.md`
+> ("Game state machine") has the contract; `minigames/business_bailout` and
+> `minigames/crazy_counting` are short migrated examples. The rest of this skill (file layout,
+> schemas, wiring into `Game::add_minigames()`, naming, payloads) still applies.
+
 Implement the full C++ backend for a new PeopleParty minigame — lifecycle management, game
 states, physics, timers, FlatBuffer serialization, and wiring into the game loop.
 
@@ -28,23 +40,26 @@ Before writing any code, read existing implementations to match established patt
 - `backend/src/game_state.h` — the `GameState` base class that `MiniGame` extends
 
 Read these two together and note the split carefully — it's easy to misattribute:
-- `GameState` declares the pure virtuals `process_input(const Message*, Client*)`,
-  `update(int delta_time)`, and `clients_changed(int client_id, bool joined)`, plus a protected
-  pure virtual `finished()` and the public `int update_interval` member.
+- `GameState` declares the pure virtuals `process_input(const Message*, Client*)` and
+  `clients_changed(int client_id, bool joined)`, a protected non-virtual `finished()`, and the
+  tick/countdown members (`tick_interval`, `countdown`, `start()`, `tick(int)`) that `Game` drives.
+  Minigames don't use those yet (Phase 2a of `docs/backend-infrastructure-plan.md`): `MiniGame`
+  passes `tick_interval` 0 and drives itself with `ThreadTimer`s until Phase 2b.
 - `MiniGame` extends `GameState` and adds its own pure virtuals: `start_introduction()`,
-  `start_minigame()`, `start_result()`, `pause()`, `resume()`, `getMinigameResult()`,
+  `start_minigame()`, `start_result()`, `pause()`, `resume()`, `update(int delta_time)`,
+  `getMinigameResult()`,
   `get_display_name()`, `get_camel_case_name()`, `get_description()`, plus a protected pure
   virtual `process_input(const MiniGamePayloadType*, Client*)` (a *different* overload from
   `GameState`'s `Message*` one — `MiniGame` already implements the `Message*` overload in
   `minigame.cpp`, dispatching into the `MiniGamePayloadType*` one you write).
-- `MiniGame` also implements `finished()` for you (in `minigame.cpp`) — it records the leaderboard
-  placement and advances `Game` to the next state. **Your minigame calls `finished()`, it does not
-  override it.**
-- `MiniGame` provides a non-virtual `start()` that just calls `start_introduction()` — call
-  `start()` from wherever the game loop spins up a new minigame (already handled by `Game`).
-- **`update(int)` and `clients_changed(int, bool)` are `GameState` responsibilities, not
-  `MiniGame` ones** — every concrete minigame must implement both even though they aren't declared
-  in `minigame.h`.
+- `finished()` is implemented for you (`GameState` → `Game::state_finished`): `Game` records the
+  leaderboard placement from `getMinigameResult()` and moves to the leaderboard at its next safe
+  point, after your callback returns. **Your minigame calls `finished()` once, it can't override it.**
+- `MiniGame` overrides `start()` to call `start_introduction()` — `Game` calls it when the minigame
+  becomes current. Pausing goes through `GameState::set_paused`, which calls your `pause()`/`resume()`.
+- **`clients_changed(int, bool)` is a `GameState` responsibility, not a `MiniGame` one** — every
+  concrete minigame must implement it even though it isn't declared in `minigame.h`. `update(int)`
+  and the `update_interval` member are declared on `MiniGame`.
 - `introduction_update(int dt)` is **not part of either base class** — it's a convention every
   existing minigame reinvents as a private helper called from its own introduction timer. Feel
   free to name it something else, but following the convention keeps the codebase consistent.

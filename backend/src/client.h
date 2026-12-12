@@ -21,6 +21,9 @@ class Client {
   std::string session_token;
   bool detached = false;
   std::chrono::steady_clock::time_point detached_at;
+  // Removed from its party (ClientRepository::RemoveClient): hidden from every lookup, but kept
+  // alive until the party ends, because a running minigame may still hold this Client*
+  bool removed = false;
 
  public:
   Client();

@@ -5,7 +5,6 @@
 #include <vector>
 #include <filesystem>
 #include <iostream>
-#include <random>
 
 class MiniGameSettings {
 public:
@@ -23,7 +22,6 @@ public:
     void ToggleMiniGame(std::string name, bool enabled);
     void SetNumberOfRounds(int rounds);
     bool IsMiniGameEnabled(std::string name);
-    std::string GetRandomMiniGame();
 public:
     int number_of_rounds; // 0 = infinite
     int current_round;

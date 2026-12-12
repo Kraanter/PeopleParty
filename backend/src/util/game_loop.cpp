@@ -26,7 +26,7 @@ struct LoopTask {
     GameLoop::Clock::time_point next_due;
 };
 
-// Never destroyed, so a ThreadTimer destroyed during static destruction can still unregister
+// Never destroyed, so a Game destroyed during static destruction can still unregister its ticker
 std::map<LoopTimerId, LoopTimer>& timers() {
     static auto* registry = new std::map<LoopTimerId, LoopTimer>();
     return *registry;
@@ -39,6 +39,10 @@ std::vector<LoopTask>& tasks() {
 
 LoopTimerId next_id = 1;
 int callback_depth = 0;
+int run_depth = 0;  // > 0 while run_due runs
+GameLoop::Clock::time_point current_wake;  // the `now` of the run_due in progress
+bool test_now_set = false;
+GameLoop::Clock::time_point test_now;
 std::thread::id loop_thread;  // default (no thread) until start()
 us_timer_t* loop_timer = nullptr;  // null until start(), and in Tests
 int armed_resolution = 0;
@@ -92,7 +96,7 @@ void GameLoop::every(int interval_ms, void (*task)()) {
 LoopTimerId GameLoop::add(std::function<void()> callback, int delay_ms, int repeat_ms) {
     assert_loop_thread();
     LoopTimerId id = next_id++;
-    timers().emplace(id, LoopTimer{std::move(callback), Clock::now() + ms(std::max(delay_ms, 0)), std::max(repeat_ms, 0)});
+    timers().emplace(id, LoopTimer{std::move(callback), wake_time() + ms(std::max(delay_ms, 0)), std::max(repeat_ms, 0)});
     // Leave idle right away, not at the next idle wake, so this timer is never late
     apply_resolution();
     return id;
@@ -104,15 +108,11 @@ void GameLoop::remove(LoopTimerId id) {
     timers().erase(id);
 }
 
-int GameLoop::remaining(LoopTimerId id) {
-    auto it = timers().find(id);
-    if (it == timers().end()) return 0;
-    auto left = std::chrono::ceil<std::chrono::milliseconds>(it->second.next_due - Clock::now()).count();
-    return left > 0 ? (int) left : 0;
-}
-
 void GameLoop::run_due(Clock::time_point now) {
     auto& registry = timers();
+    Clock::time_point outer_wake = current_wake;
+    current_wake = now;
+    run_depth++;
 
     // Snapshot first: callbacks add, clear and destroy timers while we dispatch
     std::vector<std::pair<Clock::time_point, LoopTimerId>> due;
@@ -161,6 +161,23 @@ void GameLoop::run_due(Clock::time_point now) {
         void (*run)() = task.task;  // the reference may dangle if the task registers another
         run();
     }
+
+    run_depth--;
+    current_wake = outer_wake;
+}
+
+GameLoop::Clock::time_point GameLoop::wake_time() {
+    if (run_depth > 0) return current_wake;
+    return test_now_set ? test_now : Clock::now();
+}
+
+void GameLoop::set_test_now(Clock::time_point now) {
+    test_now_set = true;
+    test_now = now;
+}
+
+void GameLoop::clear_test_now() {
+    test_now_set = false;
 }
 
 std::size_t GameLoop::timer_count() {

@@ -44,16 +44,43 @@ Client (Vue) → WebSocket → nginx (/confetti/) → Backend (C++) → Party �
    then reversed if the first game would repeat the last one played)
 3. **Leaderboard** — score display between games
 
-`GameState` declares the shared contract every state (including every minigame) must implement:
-`process_input(Message*, Client*)`, `update(int delta_time)`, `clients_changed(int, bool)`, and a
-protected `finished()`. `MiniGame` (`backend/src/minigames/minigame.h`) extends `GameState` and
-adds its own pure virtuals — see the backend skill for the exact split, it matters when you're
-deciding what to override. `finished()` is already implemented for minigames in `minigame.cpp`: it
-records the leaderboard placement and advances `Game` to the next state — a minigame calls it, it
-doesn't implement it. Two optional, non-pure hooks also live on `GameState`: `client_resumed
-(Client*)` (resend what a reconnected client needs; default no-op — PartyPrep and Leaderboard
-override it, minigames may) and `set_paused(bool)` (pause + broadcast; implemented by `MiniGame`
-and `Leaderboard`, used by the Pause message and by an automatic pause when the host drops).
+`GameState` (`backend/src/game_state.h`) declares the shared contract: `process_input(Message*,
+Client*)` and `clients_changed(int, bool)` are pure; `start()` (the state became current: send its
+first screen, start its countdown) and `tick(int dt)` are optional. Each state declares a fixed
+`tick_interval` once, in its constructor (`GameState(game, ms)`; 0 = never ticked, as PartyPrep):
+`Game::advance` ticks the current state in fixed steps (`DEFAULT_TICK_INTERVAL` 100 ms), ticking the
+state's `Countdown countdown` (`util/countdown.h`) right before each `tick`. That countdown is the
+state's one public timer: `Party::send_gamestate`/`send_party_prep`/`send_leaderboard` stamp its
+time-left into every message (`Message.timer`, left out when stopped or `start_hidden()` — use that
+for any phase whose length gives the answer away). A state ends by calling the protected
+`finished()`: `Game::state_finished` decides the next state (after a minigame it also records the
+placements via `getMinigameResult()`) and installs it at the next safe point — after the input,
+tick or client event being handled, never on the finished state's own call stack — then deletes the
+old one. Repeated calls are ignored. Two more optional hooks: `client_resumed(Client*)` (resend what
+a reconnected client needs; default no-op — PartyPrep and Leaderboard override it, minigames may)
+and `set_paused(bool)` (one base implementation: pause, stop ticking, broadcast; PartyPrep overrides
+it to do nothing). `Game::process_input` routes every Pause message to it; the host dropping pauses
+too.
+
+`MiniGame` (`backend/src/minigames/minigame.h`) is the lifecycle every minigame shares, with no
+timers of its own: INTRODUCTION (the base sends the intro at once and every 500 ms of a public
+`introduction_duration` countdown, 7 s) → PLAYING (`on_start()` once, then `on_tick(dt)` every tick;
+`process_input(const MiniGamePayloadType*, Client*)` only reaches the game here) → ENDING (optional,
+`end_game(linger)`: the last frame stays on screen, no ticks) → RESULT (`send_results()` once — again
+for a resumed client — then `finished()` after `result_duration`). A game declares its tick in its
+constructor (`: MiniGame(game, 33)`; default 100 ms), calls `end_game()` and returns when it's over
+(only acts in PLAYING), implements `getMinigameResult()` (called once, after the result screen) and
+gets the host and players with `host()`/`players()` at the point of use — never cache the host.
+Pause needs nothing (a paused state isn't ticked); `on_pause_changed(bool)` is for extra work, e.g.
+MarbleMania resending its obstacles. Helpers: `send<T>(filter, builder, payload)` builds the
+`MiniGamePayloadType` wrapper with the union tag and `GameStateType` derived from `T` (non-round
+games use it; the round games still pair the enums by hand until Phase 3); `rank_by(items, client_of,
+better)` (`util/ranking.h`) turns a comparator into "1224" placements; `pp::random_int`/
+`random_unit`/`random_float`/`random_normal`/`shuffle` (`util/random.h`) are the only randomness —
+never `std::rand`, `std::*_distribution` or `std::shuffle`, which differ between libc++ and
+libstdc++; and `game->clock_ms()` is the only clock game logic reads. Look a player up by `Client*`
+with `find` in `process_input`, never `players[from]` (a late joiner would be inserted) or
+`client_repository[id]` (inserts a phantom client).
 
 ### Connection lifecycle
 
@@ -62,7 +89,11 @@ it, so every `Client*`/`client_id` a minigame holds stays valid and sends to it 
 skipped. Host/Join acks carry a random `session_token`; the frontend keeps it in memory, and for players
 also in sessionStorage (`frontend/src/util/session.ts`) so a player reload resumes, and reconnects through `/resume/:room/:token` with backoff. A
 sweep (a 1s `GameLoop` task registered in `websocket.cpp`) removes a player after `PLAYER_RECONNECT_GRACE` (15s) and
-destroys the party once the host has been gone `HOST_RECONNECT_GRACE` (30s). That host grace only
+destroys the party once the host has been gone `HOST_RECONNECT_GRACE` (30s). A removed player
+(`ClientRepository::RemoveClient`) is hidden from every lookup at once — `get_clients()`, sends,
+resume, the sweep — but its `Client` stays allocated (`removed = true`) until the party ends
+(`ReleaseParty`), so a `Client*` a running minigame still holds never dangles. A game learns a player
+left through `clients_changed(id, false)`, not through the pointer. That host grace only
 covers a lost connection: a host refresh or closed tab (the page sends close code 4003 on
 `pagehide`; a bare browser unload arrives as 1001) ends the party immediately, and the host
 session is never persisted, so a host reload always starts fresh. Constants, close codes (4000
@@ -80,7 +111,11 @@ during the grace period.
   (enum + `union GameStatePayload`)
 - **Phase 2**: scans `schemes/payloadtypes/*.fbs` (non-recursive), strips `"PayloadType"` from
   filenames to build `enum MessageType`, and emits `schemes/messageClass.fbs`
-  (enum + `union Payload` + root `table Message`)
+  (enum + `union Payload` + root `table Message`). It also includes `schemes/shared/*.fbs`: tables
+  that are neither a message nor a game state type, e.g. `FBStateTimer` for `Message.timer`
+- Because `Message` has a table field (`timer`), flatc's TypeScript has no `Message.createMessage`:
+  build a message with `Message.startMessage`/`addType`/`addPayloadType`/`addPayload`/`endMessage`
+  (`frontend/src/util/flatbufferMessageBuilder.ts`), which also survives future `Message` fields
 - Enum integer values depend on filesystem traversal order — **always reference by name, never by
   number**
 - Generated outputs (gitignored, regenerated on every build — **never edit directly**):
@@ -98,7 +133,7 @@ during the grace period.
   `marble_mania` and `teambased_pong` — not a general dependency every minigame needs), Doctest
   2.4.11 (the `Tests` target; see Testing below)
 - **Header guards**: `#ifndef`/`#define`, never `#pragma once`. Most minigame headers use
-  `PEOPLEPARTY_BACKEND_{NAME}_H`; several core files (`client.h`, `party.h`, `thread_timer.h`, …)
+  `PEOPLEPARTY_BACKEND_{NAME}_H`; several core files (`client.h`, `party.h`, …)
   use shorter legacy guards. Use the `PEOPLEPARTY_BACKEND_` prefix for new files
 - **Naming**: classes `PascalCase`; minigame classes are usually `{Name}_MiniGame` but a few
   existing ones are `{Name}_Minigame` (`BusinessBailout_Minigame`, `LaunchParty_Minigame`,
@@ -117,25 +152,27 @@ during the grace period.
   in `std::map` and hand back raw `T*`). The one exception is `marble_mania_map`, which uses
   `std::unique_ptr`/`make_unique` — don't treat that as license to introduce smart pointers
   elsewhere, follow the surrounding file
-- **Threading**: there is one thread. Socket callbacks and every timer run on the uWS event loop:
-  `GameLoop` (`util/game_loop.h`) drives everything from one uSockets timer, so there are no
-  data races, no locks and no `defer`. It wakes every 5 ms while any timer is registered and every
-  1 s when none is (idle server, lobbies, paused games); registering a timer switches back at once. `ThreadTimer` (`util/thread_timer.h`) — `setInterval(cb, ms)`,
-  `setTimeout(cb, ms)`, `clear()`, `pause()`, `resume()` — keeps its old name but spawns no thread:
-  its callbacks run on the loop, and a cleared timer never fires again. Send through
-  `party->send_gamestate()`/`send_message()`, which send directly. Never start a `std::thread`
-  (`assert_loop_thread()` in sends, input, client create/remove and timer arming catches it), and
-  never end a party from a timer callback (asserted): only socket handlers and the sweep do. The
-  asserts run in Debug builds (local, sanitizer, `docker-compose-dev.yml`); the published Release
-  image compiles them out. Still `.clear()` every timer in the destructor
+- **Threading**: there is one thread. Socket callbacks and every game tick run on the uWS event
+  loop: `GameLoop` (`util/game_loop.h`) drives everything from one uSockets timer, so there are no
+  data races, no locks and no `defer`. Its registry holds one ticker per `Game` whose current state
+  ticks; it wakes every 5 ms while any is registered and every 1 s when none is (idle server,
+  lobbies, paused games), and registering one switches back at once. There is no timer object for
+  game code: a state counts time in `tick(dt)` and its `countdown`. Send through
+  `party->send_gamestate()`/`send_message()` (or `MiniGame::send<T>`), which send directly. Never
+  start a `std::thread` (`assert_loop_thread()` in sends, input, client create/remove and timer
+  registration catches it), and never end a party from a tick (asserted): only socket handlers and
+  the sweep do. The asserts run in Debug builds (local, sanitizer, `docker-compose-dev.yml`); the
+  published Release image compiles them out
 - **Globals**: singletons in `backend/src/util/globals.h`, declared `inline`
   (`party_repository`, `client_repository`)
 - **Error handling**: no exceptions anywhere in `backend/src` — early `return` on null/failure.
   No logging framework — `std::cout << ... << std::endl;`
-- **FlatBuffer building**: create strings/vectors *before* the table that references them, wrap in
-  `MiniGamePayloadType` with the matching `GameStateType_`/`GameStatePayload_` enum pair (read
-  `messageClass_generated.h` for the exact names — never guess), send via
-  `game->party->send_gamestate(filter_lambda, builder, payload.Union())`
+- **FlatBuffer building**: create strings/vectors *before* the table that references them. In a
+  minigame, send a payload with `send(filter_lambda, builder, payload)` (`MiniGame::send<T>`), which
+  wraps it in `MiniGamePayloadType` with the matching enum pair. Code that still builds the wrapper by
+  hand must pair `GameStateType_X` with `GameStatePayload_XPayload` exactly (read
+  `messageClass_generated.h` for the names — never guess) and send via
+  `game->party->send_gamestate(filter_lambda, builder, wrapper.Union())`
 - Reference minigames worth reading: `teambased_pong` (multi-phase rounds, Box2D, team logic) and
   `shell_shuffle` (newest addition, current phase-enum pattern) are the best up-to-date examples.
   The older `shell_game` was deleted from the repo — don't reference it.
@@ -269,7 +306,7 @@ during the grace period.
   the standard `: byte` + SCREAMING_SNAKE_CASE convention instead. Also avoid the raw
   `phase: byte`/`game_phase: ubyte` pattern seen in a couple of payloads that mirrors an enum
   without actually using it — declare and reuse the real enum type
-- **No `namespace` declarations, no `file_identifier`** — genuinely zero exceptions across all 55
+- **No `namespace` declarations, no `file_identifier`** — genuinely zero exceptions across all 56
   `.fbs` files in the repo. Every schema file ends with `root_type {MainTableName};`
 - Joystick-based games reuse the shared `JoystickDataPayload.fbs`/`JoystickEventPayload.fbs` at the
   root of `schemes/minigamedata/` — don't create new ones
@@ -306,7 +343,14 @@ cmake --build build-tsan && cmake --build build-asan
 cd ..
 npm run chaos -- --game launch_party --players 4 --loops 2   # against a backend already running on :7899
 scripts/chaos-client/sanitizer-run.sh backend/build-tsan backend/build-tsan/chaos-logs   # all 11 games, summary
+# TSan and ASan sweeps side by side, 6 games at once each (about 2 minutes instead of 20)
+PORT_BASE=17900 CHAOS_JOBS=6 scripts/chaos-client/sanitizer-run.sh backend/build-tsan backend/build-tsan/chaos-logs &
+PORT_BASE=18000 CHAOS_JOBS=6 scripts/chaos-client/sanitizer-run.sh backend/build-asan backend/build-asan/chaos-logs &
+wait
 ```
+The runner gives every game a fresh backend on its own port (`PORT_BASE + i`, through the
+`PP_PORT` environment variable the backend reads; it defaults to 7899, which nginx and the compose
+files expect, so deploys never set it) and runs `CHAOS_JOBS` games at once (default 4).
 `scripts/chaos-client/` is a small Node ≥ 22 TypeScript client (`tsx`): a host plus bots playing
 one minigame with random valid input, random pauses, a bot drop/resume, and a host leave (close 4003)
 mid-minigame on the last loop (`--host-leave every` for a fresh party each loop). It fails when the
@@ -366,7 +410,16 @@ proxy.
 - Backend: a doctest `Tests` binary (`backend/tests/*.cpp`, run `./build/Tests` or
   `ctest --test-dir build` from `backend/`), not run in CI. Sends are direct and `Client::send` is a no-op without
   a socket, so tests can build parties with socket-less clients; drive timers by calling
-  `GameLoop::run_due(now)` with a chosen time (`tests/game-loop-test.cpp`). The
+  `GameLoop::run_due(now)` with a chosen time (`tests/game-loop-test.cpp`). `tests/test-party.h`
+  wraps that: a host-plus-bots party with one minigame enabled, stepped on virtual time
+  (`GameLoop::set_test_now`, so input sent between steps happens at that time too) — see
+  `tests/game-flow-test.cpp`. `tests/minigame-idle-test.cpp` plays every minigame start to finish
+  with idle players (a new minigame must end on its own, or that test needs scripted input), and
+  `tests/minigame-stage-test.cpp` pins the MiniGame stage machine. `tests/player-removed-test.cpp`
+  removes a player mid-game in every minigame — run it on the ASan build after touching a game's
+  player bookkeeping. `GameState::live_count()` checks finished states are freed
+  (LeakSanitizer doesn't run on Apple silicon). CMake globs `tests/*.cpp` at configure time:
+  re-run `cmake -S . -B build` after adding a test file. The
   Docker image builds only `--target PeopleParty-Backend`, as Release unless the `BUILD_TYPE`
   build arg says otherwise (`docker-compose-dev.yml` passes `Debug`). For races and crashes use the sanitizer
   builds plus the chaos client (Development Workflows above)
@@ -378,8 +431,9 @@ proxy.
 **Backend**: entry `backend/src/main.cpp` · WS handler `backend/src/websocket.h/cpp` · party
 `backend/src/party.h/cpp`, `party_repository.h/cpp` · client `backend/src/client.h/cpp`,
 `client_repository.h/cpp` · orchestrator `backend/src/game.h/cpp` · state base
-`backend/src/game_state.h/cpp` · minigame base `backend/src/minigames/minigame.h/cpp` · timers
-`backend/src/util/thread_timer.h`, driven by the game loop `backend/src/util/game_loop.h/cpp` · time macros `backend/src/util/defines.h` · globals
+`backend/src/game_state.h/cpp` · minigame base `backend/src/minigames/minigame.h/cpp` · game loop
+`backend/src/util/game_loop.h/cpp` · countdown `backend/src/util/countdown.h` · randomness
+`backend/src/util/random.h` · placements `backend/src/util/ranking.h` · time macros `backend/src/util/defines.h` · globals
 `backend/src/util/globals.h` · outbound message builders
 `backend/src/util/flatbuffer/flatbuffer_message_builder.h/cpp` · shared typedefs
 `backend/src/util/typedefs.h` · per-socket data `backend/src/util/socketdata.h` · reconnect
@@ -426,8 +480,8 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
   `camelCase(folder name)` — mismatches silently fail to route. Build payloads with
   `builder.CreateString(get_camel_case_name())`, never a hardcoded copy of the string.
   `npm run check:minigames` (and CI) catches all of these
-- Everything runs on the uWS loop thread, timer callbacks included — never start a thread, and
-  never end a party from inside a timer callback (both asserted in Debug builds)
+- Everything runs on the uWS loop thread, game ticks included — never start a thread, and never
+  end a party from inside a tick (both asserted in Debug builds)
 - FlatBuffer strings/vectors must be created before the table that references them
 - `Number()` every FlatBuffer bigint, `decodeURI(x.name() || '')` every FlatBuffer string, and
   read unions via `readPayload`/`readUnion`, on the frontend

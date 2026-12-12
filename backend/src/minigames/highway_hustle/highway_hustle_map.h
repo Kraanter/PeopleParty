@@ -3,7 +3,6 @@
 
 #include <map>
 #include <vector>
-#include <cstdlib>
 #include <algorithm>
 #include "moving_entity.h"
 #include "obstacle_entity.h"

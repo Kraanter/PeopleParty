@@ -100,7 +100,12 @@ function finish(
   payloadType: Payload,
   payload: flatbuffers.Offset
 ): Uint8Array {
-  builder.finish(Message.createMessage(builder, type, payloadType, payload))
+  // No Message.createMessage: flatc doesn't generate it for a table with a table field (timer)
+  Message.startMessage(builder)
+  Message.addType(builder, type)
+  Message.addPayloadType(builder, payloadType)
+  Message.addPayload(builder, payload)
+  builder.finish(Message.endMessage(builder))
   return builder.asUint8Array()
 }
 

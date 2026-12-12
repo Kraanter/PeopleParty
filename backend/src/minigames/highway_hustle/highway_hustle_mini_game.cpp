@@ -1,60 +1,23 @@
 #include "highway_hustle_mini_game.h"
 
 #include <algorithm>
+#include "../../util/ranking.h"
 
-HighwayHustle_MiniGame::HighwayHustle_MiniGame(Game *game) : MiniGame(game) {
+// 33 ms (~30 fps), as before: the map's speed ramp (speed *= 1.0011f) is per tick
+HighwayHustle_MiniGame::HighwayHustle_MiniGame(Game *game) : MiniGame(game, 33 MILLISECONDS) {
     map = new HighwayHustle_Map(750, 480);
 
+    result_duration = 5 SECONDS;
     min_players = 2;
     max_players = 12;
 }
 
 HighwayHustle_MiniGame::~HighwayHustle_MiniGame() {
-    introduction_timer.clear();
-    minigame_timer.clear();
-    result_timer.clear();
-    timer.clear();
     delete map;
 }
 
-void HighwayHustle_MiniGame::start_introduction() {
-    update_interval = 500 MILLISECONDS;
-    introduction_timer.setInterval([this]() { introduction_update(update_interval); }, update_interval);
-}
-
-void HighwayHustle_MiniGame::pause() {
-    minigame_timer.pause();
-    result_timer.pause();
-    introduction_timer.pause();
-    timer.pause();
-}
-
-void HighwayHustle_MiniGame::resume() {
-    minigame_timer.resume();
-    result_timer.resume();
-    introduction_timer.resume();
-    timer.resume();
-}
-
-void HighwayHustle_MiniGame::introduction_update(int delta_time)
-{
-    introduction_time -= delta_time;
-
-    if (introduction_time <= 0) {
-        introduction_timer.clear();
-        start_minigame();
-        return;
-    }
-
-    send_minigame_introduction(get_camel_case_name(), introduction_time, get_display_name(), get_description());
-}
-
-void HighwayHustle_MiniGame::start_minigame() {
+void HighwayHustle_MiniGame::on_start() {
     map->create_players(game->get_clients());
-
-    update_interval = floor(1000 / target_fps);
-
-    minigame_timer.setInterval([this]() { update(update_interval); }, update_interval);
 }
 
 void HighwayHustle_MiniGame::process_input(const MiniGamePayloadType *payload, Client *from) {
@@ -93,7 +56,7 @@ void HighwayHustle_MiniGame::process_input(const MiniGamePayloadType *payload, C
     }
 }
 
-void HighwayHustle_MiniGame::update(int delta_time) {
+void HighwayHustle_MiniGame::on_tick(int delta_time) {
     map->update(delta_time);
     send_host_update();
     for (auto const& [key, val] : map->players) {
@@ -102,11 +65,6 @@ void HighwayHustle_MiniGame::update(int delta_time) {
 
     // check if minigame ended
     if (!map->check_players_alive()) {
-        minigame_timer.clear();
-        timer.setTimeout([this]() {
-            start_result();
-        }, 1000);
-        
         // send 1 more update so the player alive has more points
         map->update(delta_time);
         send_host_update();
@@ -114,6 +72,15 @@ void HighwayHustle_MiniGame::update(int delta_time) {
             send_player_update(key, val);
         }
 
+        // give remaining players a final score
+        for (auto &player : map->players) {
+            if (!player.second->is_dead) {
+                player.second->final_score = (map->getDistanceTravelled() / 10) + 1;
+            }
+        }
+
+        // the last frame stays on screen for a second before the results
+        end_game(1 SECONDS);
         return;
     }
 }
@@ -139,13 +106,8 @@ void HighwayHustle_MiniGame::send_host_update()
     // Encode payload to binary
     auto payload = CreateHighwayHustleHostPayload(builder, entities_vector, obstacles_vector, map->getDistanceTravelled());
 
-    auto miniGame = builder.CreateString(get_camel_case_name());
-
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_HighwayHustleHost,
-                                                      GameStatePayload_HighwayHustleHostPayload, payload.Union());
-
     // Send payload to client
-    game->party->send_gamestate([](Client* client) { return client->party->host == client; }, builder, gameStatePayload.Union());
+    send([this](Client* client) { return client == host(); }, builder, payload);
 }
 
 void HighwayHustle_MiniGame::send_player_update(Client *client, Moving_Entity *entity) {
@@ -155,34 +117,11 @@ void HighwayHustle_MiniGame::send_player_update(Client *client, Moving_Entity *e
     int score = entity->is_dead ? entity->final_score : std::max(0, map->getDistanceTravelled() / 10);
     auto payload = CreateHighwayHustlePlayerPayload(builder, score, entity->is_dead, entity->car_type);
 
-    auto miniGame = builder.CreateString(get_camel_case_name());
-
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_HighwayHustlePlayer,
-                                                      GameStatePayload_HighwayHustlePlayerPayload, payload.Union());
-
     // Send payload to client
-    game->party->send_gamestate([client](Client* c) { return c == client; }, builder, gameStatePayload.Union());
+    send([client](Client* c) { return c == client; }, builder, payload);
 }
 
-void HighwayHustle_MiniGame::start_result() {
-    // give remaining players a final score
-    for (auto &player : map->players) {
-        if (!player.second->is_dead) {
-            player.second->final_score = (map->getDistanceTravelled() / 10) + 1;
-        }
-    }
-
-    send_result_data(game->party->host->client_id);
-    for (auto &player : map->players) {
-        send_result_data(player.first->client_id);
-    }
-
-    result_timer.setTimeout([this]() {
-        finished();
-    }, 5 SECONDS);
-}
-
-void HighwayHustle_MiniGame::send_result_data(int client_id)
+void HighwayHustle_MiniGame::send_results()
 {
     flatbuffers::FlatBufferBuilder builder;
     auto mini_game_result = getMinigameResult();
@@ -204,37 +143,13 @@ void HighwayHustle_MiniGame::send_result_data(int client_id)
 
     auto payload = CreateHighwayHustleResultPayload(builder, results_vector);
 
-    auto miniGame = builder.CreateString(get_camel_case_name());
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_HighwayHustleResult,
-                                                      GameStatePayload_HighwayHustleResultPayload, payload.Union());
-
-    game->party->send_gamestate([](Client* client) { return client == client; }, builder, gameStatePayload.Union());
+    send([](Client*) { return true; }, builder, payload);
 }
 
 std::vector<std::pair<Client *, int>> HighwayHustle_MiniGame::getMinigameResult() {
-    std::vector<Client*> local_players;
-    for (auto &player : this->map->players) {
-        local_players.push_back(player.first);
-    }
-
-    sort(local_players.begin(), local_players.end(), [&](Client *a, Client *b) {
-        if (map->players[a]->final_score == map->players[b]->final_score)  {
-            return true;
-        }
-        return map->players[a]->final_score > map->players[b]->final_score;
-    });
-
-
-    // give placement to players (players can have the same placement)
-    std::vector<std::pair<Client *, int>> result;
-    for (int i = 0; i < local_players.size(); i++) {
-        // if the final_score value of the previous player is the same, give the same placement as previous player
-        if (i != 0 && map->players[local_players[i]]->final_score == map->players[local_players[i - 1]]->final_score ) {
-            int previous_placement = result[i - 1].second;
-            result.push_back(std::make_pair(local_players[i], previous_placement));
-        } else {
-            result.push_back(std::make_pair(local_players[i], i + 1));
-        }
-    }
-    return result;
+    // highest final_score first, equal scores share a placement
+    std::vector<std::pair<Client*, Moving_Entity*>> entries(map->players.begin(), map->players.end());
+    return rank_by(entries,
+                   [](const auto& entry) { return entry.first; },
+                   [](const auto& a, const auto& b) { return a.second->final_score > b.second->final_score; });
 }

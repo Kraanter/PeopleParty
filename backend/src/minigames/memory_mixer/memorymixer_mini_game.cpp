@@ -1,25 +1,15 @@
 #include "memorymixer_mini_game.h"
 #include "../../game.h"
-#include "../../util/globals.h"
+#include "../../util/random.h"
+#include "../../util/ranking.h"
 
-MemoryMixer_MiniGame::MemoryMixer_MiniGame(Game* game) : MiniGame(game) {
+MemoryMixer_MiniGame::MemoryMixer_MiniGame(Game* game) : MiniGame(game, 300 MILLISECONDS) {
+    result_duration = 5 SECONDS;
+
     grid_size = 5;
     unique_symbols = 3;
 
     active_players = -1;
-
-    std::vector<Client*> clients = game->get_clients();
-    for (Client* client : clients) {
-        if (client->isHost) {
-            host = client;
-        }
-    }
-}
-
-MemoryMixer_MiniGame::~MemoryMixer_MiniGame() {
-    introduction_timer.clear();
-    timer.clear();
-    results_timer.clear();
 }
 
 std::string MemoryMixer_MiniGame::get_display_name() {
@@ -34,20 +24,8 @@ std::string MemoryMixer_MiniGame::get_description() {
     return "Click the correct icon on your phone to win!";
 }
 
-void MemoryMixer_MiniGame::pause() {
-    timer.pause();
-    introduction_timer.pause();
-    results_timer.pause();
-}
-
-void MemoryMixer_MiniGame::resume() {
-    timer.resume();
-    introduction_timer.resume();
-    results_timer.resume();
-}
-
 void MemoryMixer_MiniGame::create_grid() {
-    target_card = MemoryMixer_card(rand() % (unique_symbols));
+    target_card = MemoryMixer_card(pp::random_int(0, unique_symbols - 1));
 
     int correct_cards = 0;
     std::vector<MemoryMixer_card> card_list;
@@ -59,16 +37,14 @@ void MemoryMixer_MiniGame::create_grid() {
     }
 
     while (card_list.size() < grid_size * grid_size) {
-        int rnd = rand() % (unique_symbols);
+        int rnd = pp::random_int(0, unique_symbols - 1);
         while(rnd == target_card) {
-            rnd = rand() % (unique_symbols);
+            rnd = pp::random_int(0, unique_symbols - 1);
         }
         card_list.push_back(MemoryMixer_card(rnd));
     }
 
-    auto rd = std::random_device {}; 
-    auto rng = std::default_random_engine { rd() };
-    std::shuffle(std::begin(card_list), std::end(card_list), rng);
+    pp::shuffle(std::begin(card_list), std::end(card_list));
     
     grid = std::vector<std::vector<MemoryMixer_card>>(grid_size, std::vector<MemoryMixer_card>(grid_size));
     for (int i = 0; i < grid_size; i++) {
@@ -116,58 +92,33 @@ void MemoryMixer_MiniGame::set_round_difficulty(int current_round, double amount
     max_on_card = 99;
 }
 
-void MemoryMixer_MiniGame::introduction_update(int delta_time) {
-    remaining_time -= delta_time;
-
-    if(remaining_time <= 0) {
-        introduction_timer.clear();
-        start_minigame();
-        return;
-    }
-
-    send_minigame_introduction(get_camel_case_name(), remaining_time, get_display_name(), get_description());
-}
-
-void MemoryMixer_MiniGame::start_introduction() {
-    update_interval = 500 MILLISECONDS;
-    remaining_time = introduction_time;
-
-    introduction_timer.setInterval([this]() { introduction_update(update_interval); }, update_interval);
-}
-
-void MemoryMixer_MiniGame::start_minigame() {
-    update_interval = 300 MILLISECONDS;
+void MemoryMixer_MiniGame::on_start() {
     remaining_time = memorise_time;
     round = 1;
     mini_game_phase = 0;
+    countdown.start(memorise_time);
 
     for (Client* client : game->get_clients()) {
         if (client->isHost) {
             continue;
         }
-        players[client->client_id] = MemoryMixer_Player(client->client_id);
+        players.emplace(client->client_id, MemoryMixer_Player(client));
     }
 
     active_players = players.size();
     set_round_difficulty(round, players.size());
 
     create_grid();
-
-    timer.setInterval([this]() { update(update_interval); }, update_interval);
 }
 
-void MemoryMixer_MiniGame::start_result() {
-    timer.clear();
-
-    send_results(host->client_id);
+void MemoryMixer_MiniGame::send_results() {
+    if (Client* host_client = host()) {
+        send_results(host_client->client_id);
+    }
     for (auto& [_, player] : players)
     {
         send_results(player.client_id);
     }
-
-    results_timer.setTimeout([this]() {
-        finished();
-    }, 5 SECONDS);
 }
 
 void MemoryMixer_MiniGame::send_round_result(int client_id, std::vector<std::string> wrong_names, std::vector<std::string> correct_names) {
@@ -200,6 +151,7 @@ void MemoryMixer_MiniGame::send_round_result(int client_id, std::vector<std::str
 void MemoryMixer_MiniGame::next_round() {
     mini_game_phase = 0;
     remaining_time = memorise_time;
+    countdown.start(round_results_time);
 
     // calculate round score
     std::vector<std::string> correct_names_buffer;
@@ -210,20 +162,22 @@ void MemoryMixer_MiniGame::next_round() {
             continue;
         }
         if (player.submitted_x == -1 || player.submitted_y == -1) {
-            wrong_names_buffer.push_back(client_repository[player.client_id]->name);
+            wrong_names_buffer.push_back(player.client->name);
             player.finished_round = round - 1;
             player.eliminated = true;
         } else if (grid[player.submitted_x][player.submitted_y] == target_card) {
-            correct_names_buffer.push_back(client_repository[player.client_id]->name);
+            correct_names_buffer.push_back(player.client->name);
             player.finished_round = round;
         } else {
-            wrong_names_buffer.push_back(client_repository[player.client_id]->name);
+            wrong_names_buffer.push_back(player.client->name);
             player.finished_round = round - 1;
             player.eliminated = true;
         }
     }
 
-    send_round_result(host->client_id, wrong_names_buffer, correct_names_buffer);
+    if (Client* host_client = host()) {
+        send_round_result(host_client->client_id, wrong_names_buffer, correct_names_buffer);
+    }
     for (auto& [_, player] : players) {
         send_round_result(player.client_id, wrong_names_buffer, correct_names_buffer);
     }
@@ -239,24 +193,25 @@ void MemoryMixer_MiniGame::next_round() {
     }
     active_players = current_players;
 
-    // Show the round result first; update() counts it down, then calls start_next_round()
+    // Show the round result first; on_tick() counts it down, then calls start_next_round()
     round_result_time_left = round_results_time;
 }
 
 void MemoryMixer_MiniGame::start_next_round() {
     if (active_players <= 1) {
-        start_result();
+        end_game();
         return;
     }
 
     round++;
+    countdown.start(memorise_time);
 
     set_round_difficulty(round, active_players);
 
     create_grid();
 }
 
-void MemoryMixer_MiniGame::update(int delta_time) {
+void MemoryMixer_MiniGame::on_tick(int delta_time) {
     // The round result is showing: nothing to send, wait for the next round
     if (round_result_time_left > 0) {
         round_result_time_left -= delta_time;
@@ -286,26 +241,32 @@ void MemoryMixer_MiniGame::update(int delta_time) {
         if (mini_game_phase == 0) {
             mini_game_phase = 1;
             remaining_time = guess_time;
+            countdown.start(guess_time);
         } else if (mini_game_phase == 1) {
             mini_game_phase = 2;
             remaining_time = 0;
+            // The answer is shown for one tick, then the round result
+            countdown.stop();
         } else if (mini_game_phase == 2) {
             next_round();
-            // timer.clear();
-            // start_result();
             return;
         }
     }
 
+    Client* host_client = host();
     if (mini_game_phase == 0 || mini_game_phase == 1) {
-        send_grid(host->client_id);
+        if (host_client != nullptr) {
+            send_grid(host_client->client_id);
+        }
         for (auto& [_, player] : players) {
             if (!player.eliminated) {
                 send_grid(player.client_id);
             }
         }
     } else if (mini_game_phase == 2) {
-        send_grid(host->client_id, true);
+        if (host_client != nullptr) {
+            send_grid(host_client->client_id, true);
+        }
         for (auto& [_, player] : players) {
             if (!player.eliminated) {
                 send_grid(player.client_id, true);
@@ -323,8 +284,8 @@ void MemoryMixer_MiniGame::send_grid(int client_id, bool highlight_correct) {
         // Send payload to client
         game->party->send_gamestate([client_id](Client* client) { return client->client_id == client_id; }, builder, gameStatePayload.Union());
     } else if (mini_game_phase == 1) {
-        Client* client = client_repository[client_id];
-        if (client->isHost) {
+        Client* host_client = host();
+        if (host_client != nullptr && host_client->client_id == client_id) {
             flatbuffers::FlatBufferBuilder builder;
             auto gameStatePayloadHost = build_grid(builder, mini_game_phase, true, highlight_correct);
             game->party->send_gamestate([client_id](Client* client) { return client->client_id == client_id; }, builder, gameStatePayloadHost.Union());
@@ -388,7 +349,7 @@ flatbuffers::Offset<MiniGamePayloadType> MemoryMixer_MiniGame::build_grid(flatbu
     std::vector<flatbuffers::Offset<flatbuffers::String>> submitted_names_buffer;
     for (auto& [_, player] : players) {
         if (player.hasSubmitted()) {
-            submitted_names_buffer.push_back(builder.CreateString(client_repository[player.client_id]->name));
+            submitted_names_buffer.push_back(builder.CreateString(player.client->name));
         }
     }
     auto submitted_names = builder.CreateVector(submitted_names_buffer);
@@ -406,7 +367,11 @@ flatbuffers::Offset<MiniGamePayloadType> MemoryMixer_MiniGame::build_grid(flatbu
 void MemoryMixer_MiniGame::send_player_submitted(int client_id, bool submitted) {
     flatbuffers::FlatBufferBuilder builder;
 
-    auto player = players[client_id];
+    auto it = players.find(client_id);
+    if (it == players.end()) {
+        return;
+    }
+    auto& player = it->second;
     auto payload = CreateMemoryMixerPlayerSubmittedPayload(builder, submitted, player.submitted_x, player.submitted_y);
 
     auto miniGame = builder.CreateString(get_camel_case_name());
@@ -425,7 +390,11 @@ void MemoryMixer_MiniGame::send_results(int client_id) {
 
     std::vector<flatbuffers::Offset<FBMemoryMixerResultPair>> result_pair_buffer;
     for (int i = 0; i < clientRanking.size(); i++) {
-        auto player = players[clientRanking[i].first->client_id];
+        auto it = players.find(clientRanking[i].first->client_id);
+        if (it == players.end()) {
+            continue;
+        }
+        auto& player = it->second;
 
         auto result_pair = CreateFBMemoryMixerResultPair(builder, clientRanking[i].second, builder.CreateString(clientRanking[i].first->name), player.finished_round);
 
@@ -452,6 +421,9 @@ void MemoryMixer_MiniGame::process_input(const MiniGamePayloadType* payload, Cli
     switch(payload->gamestatetype()) {
         case GameStateType_MemoryMixerPlayerInput: {
             auto input = payload->gamestatepayload_as_MemoryMixerPlayerInputPayload();
+            if (input == nullptr) {
+                return;
+            }
 
             if (input->x() < 0 || input->x() >= grid_size || input->y() < 0 || input->y() >= grid_size) {
                 return;
@@ -470,10 +442,14 @@ void MemoryMixer_MiniGame::process_input(const MiniGamePayloadType* payload, Cli
                 return;
             }
 
-            MemoryMixer_Player& player = players[from->client_id];
-            player.submitted_x = input->x();
-            player.submitted_y = input->y();
-            player.submitted_time = std::chrono::system_clock::now().time_since_epoch().count();
+            // Only players that were there at the start play. Never insert: an entry made here
+            // would be a player without a client.
+            auto it = players.find(from->client_id);
+            if (it == players.end()) {
+                return;
+            }
+            MemoryMixer_Player& player = it->second;
+            player.submit(input->x(), input->y(), game->clock_ms());
             send_player_submitted(from->client_id, true);
         }
     }
@@ -491,40 +467,11 @@ std::vector<std::pair<Client *, int>> MemoryMixer_MiniGame::getMinigameResult() 
         sorted_players.push_back(player);
     }
 
-    std::vector<MemoryMixer_Player> correct_players;
-    std::vector<MemoryMixer_Player> wrong_players;
-    for (MemoryMixer_Player player: sorted_players) {
-        if (player.submitted_x == -1 || player.submitted_y == -1) {
-            wrong_players.push_back(player);
-        } else if (grid[player.submitted_x][player.submitted_y] == target_card) {
-            correct_players.push_back(player);
-        } else {
-            wrong_players.push_back(player);
-        }
-    }
-
-    std::sort(correct_players.begin(), correct_players.end());
-    std::sort(wrong_players.begin(), wrong_players.end());
-
-    std::vector<MemoryMixer_Player> local_result;
-    for (MemoryMixer_Player player: correct_players) {
-        local_result.push_back(player);
-    }
-    for (MemoryMixer_Player player: wrong_players) {
-        local_result.push_back(player);
-    }
-
-    // give placement to players (players can have the same placement)
-    std::vector<std::pair<Client *, int>> result;
-    for (int i = 0; i < local_result.size(); i++) {
-        // if the submitted_time value of the previous player is the same, give the same placement as previous player
-        if (i != 0 && local_result[i].finished_round == local_result[i - 1].finished_round) {
-            int previous_placement = result[i - 1].second;
-            result.push_back(std::make_pair(client_repository[local_result[i].client_id], previous_placement));
-        } else {
-            result.push_back(std::make_pair(client_repository[local_result[i].client_id], i + 1));
-        }
-    }
-
-    return result;
+    // Placements tie on finished_round alone; within one, the earliest submission is listed first
+    std::stable_sort(sorted_players.begin(), sorted_players.end(), [](const MemoryMixer_Player& a, const MemoryMixer_Player& b) {
+        return a.submitted_time < b.submitted_time;
+    });
+    return rank_by(sorted_players,
+                   [](const MemoryMixer_Player& player) { return player.client; },
+                   [](const MemoryMixer_Player& a, const MemoryMixer_Player& b) { return a.finished_round > b.finished_round; });
 }

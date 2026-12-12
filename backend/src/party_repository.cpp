@@ -24,6 +24,9 @@ void PartyRepository::RemoveParty(int party_id) {
   for (int i = 0; i < clients.size(); i++) {
     client_repository.RemoveClient(clients[i]->client_id, CLOSE_PARTY_ENDED);
   }
+  // Then free them all, with the players removed earlier: nothing can hold their pointers now
+  // (end_party deleted the game first)
+  client_repository.ReleaseParty(party_id);
 
   parties.erase(party_id);
 }

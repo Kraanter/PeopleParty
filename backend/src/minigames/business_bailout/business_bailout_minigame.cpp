@@ -3,12 +3,16 @@
 //
 
 #include <algorithm>
-#include <random>
 #include "business_bailout_minigame.h"
 #include "../../game.h"
+#include "../../util/random.h"
+#include "../../util/ranking.h"
 
-BusinessBailout_Minigame::BusinessBailout_Minigame(Game *game) : MiniGame(game) {
-    minigame_time = min_duration + (std::rand() % (max_duration - min_duration + 1));
+// The tick must stay dt (100 ms): the path has one point per dt and on_tick indexes it by time / dt
+BusinessBailout_Minigame::BusinessBailout_Minigame(Game *game) : MiniGame(game, 100 MILLISECONDS) {
+    result_duration = 10 SECONDS;
+
+    minigame_time = pp::random_int(min_duration, max_duration);
     minigame_time = minigame_time / 1000 * 1000;
 
     int points = minigame_time / dt;
@@ -26,17 +30,17 @@ BusinessBailout_Minigame::BusinessBailout_Minigame(Game *game) : MiniGame(game) 
     int min_steps_same_direction = 6;
     int max_steps_same_direction = 25;
 
-    same_direction_steps = min_steps_same_direction + (std::rand() % (max_steps_same_direction - min_steps_same_direction));
+    same_direction_steps = pp::random_int(min_steps_same_direction, max_steps_same_direction - 1);
 
     for (int i = 0; i < points; ++i) {
         double step;
 
         if (direction == 1) {
-            step = min_step_up + (std::rand() % static_cast<int>(max_step_up - min_step_up));
+            step = min_step_up + pp::random_int(0, static_cast<int>(max_step_up - min_step_up) - 1);
             step += upward_bias * (static_cast<double>(i) / points);
         } else {
-            step = min_step_down + (std::rand() % static_cast<int>(max_step_down - min_step_down));
-            step *= 1.0 + (std::rand() % 30) / 100.0; // Add slight randomness to downward steps
+            step = min_step_down + pp::random_int(0, static_cast<int>(max_step_down - min_step_down) - 1);
+            step *= 1.0 + pp::random_int(0, 29) / 100.0; // Add slight randomness to downward steps
         }
 
         value += step * direction;
@@ -53,13 +57,13 @@ BusinessBailout_Minigame::BusinessBailout_Minigame(Game *game) : MiniGame(game) 
 
         if (same_direction_steps <= 0) {
             // Bias towards upward movement, but allow more frequent dips
-            if (direction == -1 || std::rand() % 100 < 60) {
+            if (direction == -1 || pp::random_int(0, 99) < 60) {
                 direction = 1;
             } else {
                 direction = -1;
             }
 
-            same_direction_steps = min_steps_same_direction + (std::rand() % (max_steps_same_direction - min_steps_same_direction));
+            same_direction_steps = pp::random_int(min_steps_same_direction, max_steps_same_direction - 1);
         }
     }
 
@@ -67,66 +71,16 @@ BusinessBailout_Minigame::BusinessBailout_Minigame(Game *game) : MiniGame(game) 
     path.push_back(0);
 }
 
-BusinessBailout_Minigame::~BusinessBailout_Minigame() {
-    introduction_timer.clear();
-    minigame_timer.clear();
-    result_timer.clear();
-}
-
-void BusinessBailout_Minigame::start_introduction() {
-    update_interval = 500 MILLISECONDS;
-
-    introduction_timer.setInterval([this]() { introduction_update(update_interval); }, update_interval);
-}
-
-void BusinessBailout_Minigame::introduction_update(int delta_time) {
-    introduction_time -= delta_time;
-
-    if (introduction_time <= 0) {
-        introduction_timer.clear();
-        start_minigame();
-        return;
+void BusinessBailout_Minigame::on_start() {
+    // `countdown` stays stopped (the base stops it): its time-left would give the crash point away
+    players = MiniGame::players();
+    for (auto client : players) {
+        player_bail_values[client] = 0;
+        player_bail_times[client] = 0;
     }
-
-    send_minigame_introduction(get_camel_case_name(), introduction_time, get_display_name(), get_description());
 }
 
-void BusinessBailout_Minigame::pause() {
-    timer.pause();
-    introduction_timer.pause();
-    minigame_timer.pause();
-    result_timer.pause();
-}
-
-void BusinessBailout_Minigame::resume() {
-    timer.resume();
-    introduction_timer.resume();
-    minigame_timer.resume();
-    result_timer.resume();
-}
-
-void BusinessBailout_Minigame::start_minigame() {
-    for (auto client : game->get_clients()) {
-        if (client->isHost) {
-            host = client;
-        }
-        else {
-            players.push_back(client);
-            player_bail_values[client] = 0;
-            player_bail_times[client] = 0;
-        }
-    }
-
-    minigame_start_time = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    minigame_timer.setInterval([this]() {
-        update(dt);
-    }, dt);
-}
-
-void BusinessBailout_Minigame::start_result() {
-    result_timer.setTimeout([this]() {
-        finished();
-    }, result_time);
+void BusinessBailout_Minigame::send_results() {
     flatbuffers::FlatBufferBuilder builder;
     std::vector<flatbuffers::Offset<FBBusinessBailoutResultPair>> result_pairs;
     for (auto player: getMinigameResult()) {
@@ -135,26 +89,23 @@ void BusinessBailout_Minigame::start_result() {
     }
     auto result_vector = builder.CreateVector(result_pairs);
     auto payload = CreateBusinessBailoutResultPayload(builder, result_vector);
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, builder.CreateString(get_camel_case_name()), GameStateType_BusinessBailoutResult,
-                                                      GameStatePayload_BusinessBailoutResultPayload, payload.Union());
-    game->party->send_gamestate([&](Client *client) {
-        return client->client_id == host->client_id ||
+    send([&](Client *client) {
+        return client->isHost ||
                std::find(players.begin(), players.end(), client) != players.end();
-    }, builder, gameStatePayload.Union());
+    }, builder, payload);
 }
 
 void BusinessBailout_Minigame::update_value() {
     value = path[time / dt];
 }
 
-void BusinessBailout_Minigame::update(int delta_time) {
-    // Sub-step instead of shortening the timer interval: the single 100ms timer keeps running,
+void BusinessBailout_Minigame::on_tick(int delta_time) {
+    // Sub-step instead of shortening the tick: the 100ms tick keeps running,
     // and every path point is still sent, so the host graph keeps its full detail when sped up.
     int steps = speed_multiplier;
     for (int step = 0; step < steps; step++) {
         if (time >= minigame_time) {
-            minigame_timer.clear();
-            start_result();
+            end_game();
             return;
         }
         time += delta_time;
@@ -181,51 +132,34 @@ void BusinessBailout_Minigame::send_host_data() {
     auto player_bailouts = builder.CreateVector(player_bailout_buffer);
     auto payload = CreateBusinessBailoutHostPayload(builder, value, time, player_bailouts, speed_multiplier);
 
-    auto miniGame = builder.CreateString(get_camel_case_name());
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_BusinessBailoutHost,
-                                                      GameStatePayload_BusinessBailoutHostPayload, payload.Union());
-    game->party->send_gamestate([&](Client *client) {
+    send([&](Client *client) {
         return client->isHost;
-    }, builder, gameStatePayload.Union());
+    }, builder, payload);
 }
 
 void BusinessBailout_Minigame::send_player_data(Client* player) {
     flatbuffers::FlatBufferBuilder builder;
     auto payload = CreateBusinessBailoutPlayerPayload(builder, value, player_bail_values[player] != 0);
-    auto gamestatePayload = CreateMiniGamePayloadType(builder, builder.CreateString(get_camel_case_name()), GameStateType_BusinessBailoutPlayer,
-                                                      GameStatePayload_BusinessBailoutPlayerPayload, payload.Union());
-    game->party->send_gamestate([&](Client *client) {
+    send([&](Client *client) {
         return client->client_id == player->client_id;
-    }, builder, gamestatePayload.Union());
+    }, builder, payload);
 }
 
 std::vector<std::pair<Client *, int>> BusinessBailout_Minigame::getMinigameResult() {
-    sort(players.begin(), players.end(), [&](Client *a, Client *b) {
+    // Highest bail value first; equal bail values share a placement
+    return rank_by(players, [](Client *player) { return player; }, [&](Client *a, Client *b) {
         return player_bail_values[a] > player_bail_values[b];
     });
-
-    // give placement to players (players can have the same placement)
-    std::vector<std::pair<Client *, int>> result;
-    for (int i = 0; i < players.size(); i++) {
-        // if the player_bail_values value of the previous player is the same, give the same placement as previous player
-        if (i != 0 && player_bail_values[players[i]] == player_bail_values[players[i - 1]]) {
-            int previous_placement = result[i - 1].second;
-            result.push_back(std::make_pair(players[i], previous_placement));
-        } else {
-            result.push_back(std::make_pair(players[i], i + 1));
-        }
-    }
-
-    return result;
 }
 
 void BusinessBailout_Minigame::process_input(const MiniGamePayloadType *payload, Client *from) {
     switch(payload->gamestatetype()) {
         case GameStateType_BusinessBailoutPlayerInput: {
-            // A player can only bail once
-            if (player_bail_values[from] != 0) break;
+            // Only the players from the start, and a player can only bail once
+            auto bail = player_bail_values.find(from);
+            if (bail == player_bail_values.end() || bail->second != 0) break;
 
-            player_bail_values[from] = value;
+            bail->second = value;
             player_bail_times[from] = time;
             send_player_data(from);
 

@@ -11,6 +11,7 @@
 #include "partyprep/party_settings.h"
 #include "leaderboard/leaderboard.h"
 #include "party.h"
+#include "util/game_loop.h"
 #include "minigames/crazy_counting/crazycounting_mini_game.h"
 #include "minigames/memory_mixer/memorymixer_mini_game.h"
 #include "minigames/business_bailout/business_bailout_minigame.h"
@@ -25,7 +26,7 @@
 #include <queue>
 #include <map>
 #include <algorithm>
-#include <random>
+#include <cstdint>
 
 class PartyPrep;
 class Leaderboard;
@@ -34,27 +35,32 @@ class Party;
 class GameState;
 class Client;
 
+// The most fixed ticks one wake may run for a state that fell behind; the rest of the backlog is
+// dropped, like GameLoop's catch-up cap for timers
+inline constexpr int MAX_CATCHUP_STEPS = 3;
+
+// Runs one party's states: PartyPrep → MiniGame → Leaderboard → … It owns the current state, ticks
+// it at its fixed tick_interval, and switches to the next one only at a safe point, never on the
+// finished state's own call stack. See docs/backend-infrastructure-plan.md, Phase 2a.
 class Game
 {
 public:
     Game(Party *party);
     ~Game();
-    template <typename T>
-    void nextGameState()
-    {
-        std::cout << "Next game state" << std::endl;
-        if (typeid(T) == typeid(MiniGame))
-        {
-            // We just finished a minigame so we change to the leaderboard
-            current_gamestate = new Leaderboard(this);
-            ((Leaderboard *)current_gamestate)->start();
-            return;
-        }
-        if (typeid(T) == typeid(PartyPrep) || typeid(T) == typeid(Leaderboard))
-        {
-            handle_new_minigame();
-        }
-    }
+    // Installs the first state (PartyPrep). Called once, after party->game is set.
+    void start();
+    // Advances the current state by `elapsed` ms of game time, in fixed ticks
+    void advance(int elapsed);
+    // Called by GameState::finished(): decides the next state; it is installed at the next safe point
+    void state_finished(GameState* state);
+    // Registers or removes this game's tick with GameLoop: it ticks while a state transition is
+    // pending, or while the current state ticks and isn't paused
+    void refresh_ticker();
+    GameState* current_state() const { return current_gamestate; }
+    // Game time in ms (steady_clock, through GameLoop::wake_time so tests drive it). Every clock
+    // read in game logic goes through this, never a std::chrono clock directly.
+    std::int64_t clock_ms() const;
+
     int getPartyId();
     void process_input(const Message *payload, Client *from);
     void clients_changed(int client_id, bool joined);
@@ -64,16 +70,26 @@ public:
     void update_leaderboard(std::vector<std::pair<Client *, int>> minigame_result); // first is client, second is placement
 private:
     void add_minigames();
-    void handle_new_minigame();
+    // The state after PartyPrep or a Leaderboard: the next minigame, a Leaderboard when every
+    // queued minigame was skipped, or a fresh PartyPrep once the last round was played
+    GameState* next_state();
+    void apply_pending_transition();
+    void on_wake();
 public:
     std::map<const Client*, std::pair<int, int>> leaderboard; // first is score, seccond is placement
     std::map<const Client*, std::pair<int, int>> previous_leaderboard;
     Party *party;
 
 private:
-    GameState *current_gamestate;
+    GameState *current_gamestate = nullptr;
+    // The next state, decided by state_finished and installed at the next safe point
+    GameState *pending_state = nullptr;
     std::queue<MiniGame *> miniGames;
     std::string last_minigame;
+
+    int accumulator = 0;   // game time not yet ticked, ms
+    LoopTimerId ticker = 0;
+    GameLoop::Clock::time_point last_advance;
 };
 
 #endif // PEOPLEPARTY_BACKEND_GAME_H

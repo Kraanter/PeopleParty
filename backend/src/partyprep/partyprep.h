@@ -5,19 +5,23 @@
 
 class Game;
 
+// The lobby: players join, the host picks the minigames and rounds and starts the game. Not ticked
+// (no timer) and not pausable.
 class PartyPrep: public GameState {
 public:
     PartyPrep(Game *game);
+    void start() override;
     void clients_changed(int client_id, bool joined) override;
     void client_resumed(Client* client) override;
-protected:
-    void finished() override;
+    // The lobby isn't pausable: ignore the host's Pause and the automatic pause on a host drop
+    void set_paused(bool pause) override {}
 private:
+    // The host's player list plus every client's party info
+    void send_lobby_state();
     void send_host_information();
     void send_player_information(int client_id);
     void send_host_party_settings();
     void process_input(const Message* payload, Client* from) override;
-    void update(int delta_time) override;
 };
 
 #endif  // Party_Prep_H

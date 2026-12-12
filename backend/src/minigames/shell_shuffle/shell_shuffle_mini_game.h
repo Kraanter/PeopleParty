@@ -8,7 +8,6 @@
 #include <map>
 #include <vector>
 #include <algorithm>
-#include <random>
 
 enum class ShellShuffle_Phase : uint8_t
 {
@@ -40,16 +39,6 @@ class ShellShuffle_MiniGame : public MiniGame
 {
 public:
     ShellShuffle_MiniGame(Game* game);
-    ~ShellShuffle_MiniGame() override;
-
-    void start_introduction() override;
-    void start_minigame() override;
-    void start_result() override;
-    void pause() override;
-    void resume() override;
-
-    void update(int delta_time) override;
-    void process_input(const MiniGamePayloadType* payload, Client* from) override;
 
     std::string get_display_name() override;
     std::string get_camel_case_name() override;
@@ -58,8 +47,13 @@ public:
     std::vector<std::pair<Client*, int>> getMinigameResult() override;
     void clients_changed(int client_id, bool joined) override;
 
+protected:
+    void on_start() override;
+    void on_tick(int dt) override;
+    void send_results() override;
+    void process_input(const MiniGamePayloadType* payload, Client* from) override;
+
 private:
-    void introduction_update(int dt);
     void update_reveal_phase(int dt);
     void update_shuffle_phase(int dt);
     void update_guess_phase(int dt);
@@ -90,12 +84,8 @@ private:
     void send_player_update(int client_id);
     void send_all_player_updates();    // sends to all players regardless of elimination
     void send_round_result_to_host();
-    void send_result_data();
 
 private:
-    ThreadTimer introduction_timer;
-    ThreadTimer result_timer;
-
     std::map<int, ShellShuffle_Player> players;
 
     ShellShuffle_Phase current_phase;
@@ -126,8 +116,6 @@ private:
     // Game world constants
     const float MAP_WIDTH = 800.0f;
     const float CUP_MARGIN = 120.0f;
-
-    std::mt19937 rng;
 };
 
 #endif //PEOPLEPARTY_BACKEND_SHELL_SHUFFLE_MINI_GAME_H

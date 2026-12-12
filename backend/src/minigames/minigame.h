@@ -5,39 +5,95 @@
 #ifndef PEOPLEPARTY_BACKEND_MINIGAME_H
 #define PEOPLEPARTY_BACKEND_MINIGAME_H
 
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "../game_state.h"
-#include "../util/thread_timer.h"
 #include "../util/defines.h"
 
 class Game;
 
+enum class MiniGameStage : std::uint8_t { INTRODUCTION, PLAYING, ENDING, RESULT };
+
+// The lifecycle every minigame shares, driven by Game's fixed tick (no timers):
+//   INTRODUCTION  the intro screen, sent at once and then every 500 ms of `countdown`
+//   PLAYING       on_start() once, then on_tick(dt) every tick; input reaches the game only here
+//   ENDING        end_game(linger) waits `linger` ms with no ticks and no input
+//   RESULT        send_results() once, then finished() after result_duration
+// A game declares its tick in its constructor (`: MiniGame(game, 33)`) and implements the hooks.
+// See docs/backend-infrastructure-plan.md, Recommendation C.
 class MiniGame : public GameState {
 public:
-    MiniGame(Game *game);
-    virtual void start_introduction() = 0;
-    virtual void start_minigame() = 0;
-    virtual void start_result() = 0;
-    virtual void pause() = 0;
-    virtual void resume() = 0;
-    virtual std::vector<std::pair<Client *, int>> getMinigameResult() = 0; // first is client, second is placement
-    void start();
-    void set_paused(bool pause) override;
-public:
+    explicit MiniGame(Game* game, int tick_interval = DEFAULT_TICK_INTERVAL);
+
+    void start() final;
+    void tick(int dt) final;
+    void process_input(const Message* payload, Client* from) final;
+    // Resends the intro (INTRODUCTION) or the results (RESULT). A game that overrides this calls
+    // the base first.
+    void client_resumed(Client* client) override;
+
+    // Placements, first is client, second is placement. Called once by Game when the result
+    // screen ends (RPSBracket's pops its bracket).
+    virtual std::vector<std::pair<Client*, int>> getMinigameResult() = 0;
+    MiniGameStage stage() const { return stage_; }
+
     virtual std::string get_display_name() = 0;
     virtual std::string get_camel_case_name() = 0;
     virtual std::string get_description() = 0;
-protected:
-    virtual void process_input(const MiniGamePayloadType* payload, Client* from) = 0;
-    void finished() override;
-    void process_input(const Message *payload, Client *from) override;
-    void send_minigame_introduction(const std::string &minigame_name_camel_case, int time_left, const std::string &minigame_name, const std::string &minigame_description);
-public:
+
     int min_players = 1;
     int max_players = -1; // -1 = no limit
+
 protected:
-    ThreadTimer timer;
-    int introduction_time = 7 SECONDS;
+    // Per-game config, set in the constructor
+    int introduction_duration = 7 SECONDS;
+    int result_duration = 5 SECONDS;
+
+    // PLAYING starts (was start_minigame). `countdown` is stopped; start it for a public timer.
+    // May call end_game().
+    virtual void on_start() = 0;
+    // One tick while PLAYING (was update)
+    virtual void on_tick(int dt) = 0;
+    // The result screen, sent to everyone once when RESULT starts and again on a resume
+    virtual void send_results() = 0;
+    // A MiniGame message from a client, only while PLAYING. `from` may be a client the game
+    // doesn't know (a late joiner): look it up, never insert it.
+    virtual void process_input(const MiniGamePayloadType* payload, Client* from) = 0;
+
+    // PLAYING → RESULT, or PLAYING → ENDING for `linger` ms first (the last frame stays on screen).
+    // Only acts in PLAYING, so repeated calls are harmless. Return from the calling hook after it.
+    void end_game(int linger = 0);
+
+    // The party's host now (never cache it: the host can change between queueing and playing)
+    Client* host() const;
+    // The party's current non-host clients
+    std::vector<Client*> players() const;
+
+    // Sends a minigame payload: the union tag and GameStateType come from T, so they can't mismatch
+    template <typename T>
+    void send(const std::function<bool(Client*)>& filter, flatbuffers::FlatBufferBuilder& builder, flatbuffers::Offset<T> payload)
+    {
+        constexpr GameStatePayload tag = GameStatePayloadTraits<T>::enum_value;
+        static_assert(tag != GameStatePayload_NONE, "T is not a GameStatePayload member");
+        // builder.sh emits both enums from one list; the union only adds NONE = 0 in front
+        // (guarded by tests/union-tag-test.cpp)
+        send_payload(filter, builder, static_cast<GameStateType>(tag - 1), tag, payload.Union());
+    }
+
+private:
+    // Not a template: Game and Party are incomplete here
+    void send_payload(const std::function<bool(Client*)>& filter, flatbuffers::FlatBufferBuilder& builder,
+                      GameStateType type, GameStatePayload tag, flatbuffers::Offset<void> payload);
+    void send_introduction(const std::function<bool(Client*)>& filter);
+    void enter_result();
+
+    MiniGameStage stage_ = MiniGameStage::INTRODUCTION;
+    int intro_since_send = 0;  // ms of intro since the last intro send
+    int linger_left = 0;       // ms of ENDING left
 };
 
 #endif //PEOPLEPARTY_BACKEND_MINIGAME_H

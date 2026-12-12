@@ -1,74 +1,42 @@
 #include "marble_mania_mini_game.h"
-#include <ctime>
-#include <cstdlib>
 
-MarbleMania_MiniGame::MarbleMania_MiniGame(Game *game) : MiniGame(game) {
+// 50 ms (20 fps): the frontend's NETWORK_TICK_MS = 50 interpolates at this rate, keep them matched
+MarbleMania_MiniGame::MarbleMania_MiniGame(Game *game) : MiniGame(game, 50 MILLISECONDS) {
     // Initialize map with extended world bounds for much longer procedural maps
     Vector2D worldMin(-400, -300);
     Vector2D worldMax(400, 5000);  // Extended from 800 to 5000 for much longer maps
     float finishLine = 4950.0f; // Finish line near the end of the extended world
     float finishLineOffset = 15.0f; // Offset to require marbles to cross further into finish line
-    
-    // Generate a random seed for procedural map generation
-    unsigned int mapSeed = static_cast<unsigned int>(time(nullptr)) ^ static_cast<unsigned int>(rand());
-    
-    map = new MarbleManiaMap(worldMin, worldMax, finishLine, finishLineOffset, mapSeed);
-    
+
+    // The map is generated from pp::rng(), so pp::seed() reproduces it
+    map = new MarbleManiaMap(worldMin, worldMax, finishLine, finishLineOffset);
+
     // Initialize game state
     placementPhaseComplete = false;
-    placementTimeLeft = 15.0f; // 15 seconds to place marbles
+    result_duration = 5 SECONDS;
 }
 
 MarbleMania_MiniGame::~MarbleMania_MiniGame() {
-    introduction_timer.clear();
-    minigame_timer.clear();
-    result_timer.clear();
-    timer.clear();
-    
     delete map;
 }
 
-void MarbleMania_MiniGame::start_introduction() {
-    update_interval = 500 MILLISECONDS;
-    introduction_timer.setInterval([this]() { introduction_update(update_interval); }, update_interval);
-}
-
-void MarbleMania_MiniGame::pause() {
-    minigame_timer.pause();
-    result_timer.pause();
-    introduction_timer.pause();
-    timer.pause();
-}
-
-void MarbleMania_MiniGame::resume() {
-    minigame_timer.resume();
-    result_timer.resume();
-    introduction_timer.resume();
-    timer.resume();
-
+void MarbleMania_MiniGame::on_pause_changed(bool is_paused) {
     // set sended_obstacles to false to resend obstacles on resume
-    sended_obstacles = false;
+    if (!is_paused) sended_obstacles = false;
 }
 
-void MarbleMania_MiniGame::introduction_update(int delta_time)
-{
-    introduction_time -= delta_time;
+void MarbleMania_MiniGame::client_resumed(Client* client) {
+    MiniGame::client_resumed(client);
 
-    if (introduction_time <= 0) {
-        introduction_timer.clear();
-        start_minigame();
-        return;
-    }
-
-    send_minigame_introduction(get_camel_case_name(), introduction_time, get_display_name(), get_description());
+    // a reconnected host has no obstacles yet: resend them with the next host update
+    if (client == host()) sended_obstacles = false;
 }
 
-void MarbleMania_MiniGame::start_minigame() {
+void MarbleMania_MiniGame::on_start() {
     map->CreatePlayers(game->get_clients());
 
-    update_interval = floor(1000 / target_fps);
-
-    minigame_timer.setInterval([this]() { update(update_interval); }, update_interval);
+    // 15 seconds to place marbles
+    countdown.start(15 SECONDS);
 }
 
 void MarbleMania_MiniGame::process_input(const MiniGamePayloadType *payload, Client *from) {
@@ -102,20 +70,20 @@ void MarbleMania_MiniGame::process_input(const MiniGamePayloadType *payload, Cli
     }
 }
 
-void MarbleMania_MiniGame::update(int delta_time) {
+void MarbleMania_MiniGame::on_tick(int delta_time) {
     float deltaTimeSeconds = delta_time / 1000.0f;
-    
+
     // Update map
     map->Update(deltaTimeSeconds);
-    
+
     // Handle placement phase
     if (map->GetCurrentPhase() == GamePhase::PLACEMENT) {
-        placementTimeLeft -= deltaTimeSeconds;
-        
         // Check if all players are ready or time is up
-        if (map->AllPlayersReady() || placementTimeLeft <= 0) {
+        if (map->AllPlayersReady() || countdown.expired()) {
             map->StartPhysicsSimulation();
             placementPhaseComplete = true;
+            // no public timer while the marbles roll (the map ends the race after 90 s)
+            countdown.stop();
         }
     }
     
@@ -127,12 +95,9 @@ void MarbleMania_MiniGame::update(int delta_time) {
         send_player_update(pair.first);
     }
 
-    // Check if game is finished
+    // Check if game is finished: the finish stays on screen for 2 seconds before the results
     if (map->GetCurrentPhase() == GamePhase::FINISHED) {
-        minigame_timer.clear();
-        timer.setTimeout([this]() { 
-            start_result(); 
-        }, 2 SECONDS);
+        end_game(2 SECONDS);
         return;
     }
 }
@@ -243,23 +208,15 @@ void MarbleMania_MiniGame::send_host_update()
         builder,
         entitiesVector,
         static_cast<uint8_t>(map->GetCurrentPhase()),
-        placementTimeLeft,
+        countdown.remaining() / 1000.f,
         map->GetFinishLine(),
         CreateFBVec2(builder, worldMin.x, worldMin.y),
         CreateFBVec2(builder, worldMax.x, worldMax.y)
     );
 
-    auto miniGame = builder.CreateString(get_camel_case_name());
-    auto gameStatePayload = CreateMiniGamePayloadType(
-        builder, miniGame,
-        GameStateType_MarbleManiaHost,
-        GameStatePayload_MarbleManiaHostPayload,
-        payload.Union()
-    );
-
-    game->party->send_gamestate(
-        [](Client* client) { return client->party->host == client; },
-        builder, gameStatePayload.Union()
+    send(
+        [this](Client* client) { return client == host(); },
+        builder, payload
     );
 }
 
@@ -277,31 +234,15 @@ void MarbleMania_MiniGame::send_player_update(Client *client) {
     auto hostPayload = CreateMarbleManiaPlayerPayload(builder, 
         builder.CreateString(marbleIt->second->GetId()),
         static_cast<uint8_t>(map->GetCurrentPhase()),
-        placementTimeLeft,
+        countdown.remaining() / 1000.f,
         marbleIt->second->GetWorldPosition().y,  // Use world coordinates
         map->GetFinishLine());
 
-    auto miniGame = builder.CreateString(get_camel_case_name());
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_MarbleManiaPlayer,
-                                                      GameStatePayload_MarbleManiaPlayerPayload, hostPayload.Union());
-    
     // Send payload to specific client
-    game->party->send_gamestate([client](Client* c) { return c == client; }, 
-                               builder, gameStatePayload.Union());
+    send([client](Client* c) { return c == client; }, builder, hostPayload);
 }
 
-void MarbleMania_MiniGame::start_result() {
-    send_result_data(game->party->host->client_id);
-    for (const auto& pair : map->GetPlayerMarbles()) {
-        send_result_data(pair.first->client_id);
-    }
-
-    result_timer.setTimeout([this]() {
-        finished();
-    }, 5 SECONDS);
-}
-
-void MarbleMania_MiniGame::send_result_data(int client_id)
+void MarbleMania_MiniGame::send_results()
 {
     flatbuffers::FlatBufferBuilder builder;
     auto mini_game_result = getMinigameResult();
@@ -332,12 +273,8 @@ void MarbleMania_MiniGame::send_result_data(int client_id)
     auto resultsVector = builder.CreateVector(results);
     auto resultPayload = CreateMarbleManiaResultPayload(builder, resultsVector);
 
-    auto miniGame = builder.CreateString(get_camel_case_name());
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_MarbleManiaResult,
-                                                      GameStatePayload_MarbleManiaResultPayload, resultPayload.Union());
-    
-    // Send result to specific client
-    game->party->send_gamestate([client_id](Client* client) { return client->client_id == client_id; }, builder, gameStatePayload.Union());
+    // Send result to everyone
+    send([](Client*) { return true; }, builder, resultPayload);
 }
 
 std::vector<std::pair<Client *, int>> MarbleMania_MiniGame::getMinigameResult() {

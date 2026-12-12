@@ -15,16 +15,9 @@ class TeambasedPong_Player;
 
 class TeambasedPong_MiniGame : public MiniGame {
 private:
-    int target_fps = 30;
-    int result_time = 6 SECONDS;
     int round_prep_time = 5 SECONDS; // Time to show team assignments before round
     int round_time = 60 SECONDS; // Max time per round before tie
     int round_result_time = 3 SECONDS; // Time to show round results
-    int delta_time = 0; // update interval, set in constructor
-    
-    ThreadTimer introduction_timer;
-    ThreadTimer minigame_timer;
-    ThreadTimer result_timer;
     
     // Game state
     PongPhase current_phase = PongPhase::PLAYING;
@@ -49,11 +42,6 @@ public:
     TeambasedPong_MiniGame(Game* game);
     ~TeambasedPong_MiniGame();
     
-    void start_introduction() override;
-    void start_minigame() override;
-    void start_result() override;
-    void pause() override;
-    void resume() override;
     std::vector<std::pair<Client *, int>> getMinigameResult() override;
     void clients_changed(int client_id, bool joined) override { };
     
@@ -61,11 +49,13 @@ public:
     std::string get_camel_case_name() override { return "teambasedPong"; };
     std::string get_description() override { return "Work together to control your paddle and defeat the other team!"; };
     
-private:
-    void update(int delta_time) override;
+protected:
+    void on_start() override;
+    void on_tick(int delta_time) override;
+    void send_results() override;
     void process_input(const MiniGamePayloadType* payload, Client* from) override;
-    void introduction_update(int delta_time);
     
+private:
     // Phase management
     void update_round_prep_phase(int delta_time);
     void update_playing_phase(int delta_time);
@@ -80,7 +70,6 @@ private:
     // Sending data (placeholder for now)
     void send_host_update();
     void send_player_update(Client* client);
-    void send_result_data(int client_id);
     void send_round_result(); // Shows who won and next teams
     void send_round_prep_update(); // Shows team assignments before round
 };

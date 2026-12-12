@@ -1,75 +1,29 @@
 #include "right_on_time_mini_game.h"
 #include "../../game.h"
+#include "../../util/random.h"
+#include "../../util/ranking.h"
 
-RightOnTime_Minigame::RightOnTime_Minigame(Game *game) : MiniGame(game) {
-    std::vector<Client*> clients;
-    for (auto client : game->get_clients()) {
-        if (client->isHost) {
-            host = client;
-        }
-    }
+// 100 ms: the all-submitted check `(time + 500) % 1000 == 0` needs `time` to land on every x500 ms
+RightOnTime_Minigame::RightOnTime_Minigame(Game *game) : MiniGame(game, 100 MILLISECONDS) {
+    result_duration = 5 SECONDS;
 
     target = new RightOnTime_Minigame_Target();
-    target->round_1_target = (11 + (std::rand() % (14 - 11 + 1))) SECONDS; // between 11 and 14 seconds
-    target->round_1_fadeout = target->round_1_target - ((5 + (std::rand() % (7 - 5 + 1))) SECONDS); // between 5 and 7 seconds before target
+    target->round_1_target = pp::random_int(11, 14) SECONDS; // between 11 and 14 seconds
+    target->round_1_fadeout = target->round_1_target - (pp::random_int(5, 7) SECONDS); // between 5 and 7 seconds before target
 
-    target->round_2_target = (11 + (std::rand() % (15 - 11 + 1))) SECONDS; // between 11 and 15 seconds
-    target->round_2_fadeout = target->round_2_target - ((4 + (std::rand() % (6 - 4 + 1))) SECONDS); // between 4 and 6 seconds before target
+    target->round_2_target = pp::random_int(11, 15) SECONDS; // between 11 and 15 seconds
+    target->round_2_fadeout = target->round_2_target - (pp::random_int(4, 6) SECONDS); // between 4 and 6 seconds before target
 
-    target->round_3_target = (12 + (std::rand() % (16 - 12 + 1))) SECONDS; // between 12 and 16 seconds
-    target->round_3_fadeout = target->round_3_target - ((4 + (std::rand() % (5 - 4 + 1))) SECONDS); // between 4 and 5 seconds before target
+    target->round_3_target = pp::random_int(12, 16) SECONDS; // between 12 and 16 seconds
+    target->round_3_fadeout = target->round_3_target - (pp::random_int(4, 5) SECONDS); // between 4 and 5 seconds before target
 }
 
 RightOnTime_Minigame::~RightOnTime_Minigame() {
-    introduction_timer.clear();
-    minigame_timer.clear();
-    result_timer.clear();
-    timer.clear();
     delete target;
 }
 
-void RightOnTime_Minigame::start_introduction() {
-    update_interval = 500 MILLISECONDS;
-    introduction_timer.setInterval([this]() { introduction_update(update_interval); }, update_interval);
-}
-
-void RightOnTime_Minigame::pause() {
-    minigame_timer.pause();
-    result_timer.pause();
-    timer.pause();
-    introduction_timer.pause();
-}
-
-void RightOnTime_Minigame::resume() {
-    minigame_timer.resume();
-    result_timer.resume();
-    timer.resume();
-    introduction_timer.resume();
-
-    // also send another (round)result payload, for some reason it gets deleted.
-    if (current_round != 4 && current_phase == 1) {
-        send_round_result_data(host->client_id);
-    } else {
-        send_result_data(host->client_id);
-        for (auto &player : players) {
-            send_result_data(player.first->client_id);
-        }
-    }
-}
-
-void RightOnTime_Minigame::introduction_update(int delta_time) {
-    introduction_time -= delta_time;
-
-    if (introduction_time <= 0) {
-        introduction_timer.clear();
-        start_minigame();
-        return;
-    }
-
-    send_minigame_introduction(get_camel_case_name(), introduction_time, get_display_name(), get_description());
-}
-
-void RightOnTime_Minigame::start_minigame() {
+void RightOnTime_Minigame::on_start() {
+    // The play phase has no public countdown (the target time is the answer): the base stopped it
     time = 0;
     current_round = 1;
     current_phase = 0;
@@ -85,11 +39,9 @@ void RightOnTime_Minigame::start_minigame() {
             players[client].round_3_submitted = false;
         }
     }
-
-    minigame_timer.setInterval([this]() { update(100 MILLISECONDS); }, 100 MILLISECONDS);
 }
 
-void RightOnTime_Minigame::update(int delta_time) {
+void RightOnTime_Minigame::on_tick(int delta_time) {
     time += delta_time;
 
     if ((time + 500) % 1000 == 0) {
@@ -112,9 +64,12 @@ void RightOnTime_Minigame::update(int delta_time) {
     if (current_round == 1 && time >= target->round_1_target + 10 SECONDS) {
         if (current_phase == 0) {
             current_phase = 1;
+            countdown.start(5 SECONDS);
             handle_not_pressed(current_round, target->round_1_target);
             // send round result only to host
-            send_round_result_data(host->client_id);
+            if (Client* host_client = host()) {
+                send_round_result_data(host_client->client_id);
+            }
         } else {
             result_time -= delta_time;
             if (result_time <= 0) {
@@ -122,15 +77,19 @@ void RightOnTime_Minigame::update(int delta_time) {
                 current_phase = 0;
                 time = 0;
                 result_time = 5 SECONDS;
+                countdown.stop();
             }
         }
     }
     else if (current_round == 2 && time >= target->round_2_target + 10 SECONDS) {
         if (current_phase == 0) {
             current_phase = 1;
+            countdown.start(5 SECONDS);
             handle_not_pressed(current_round, target->round_2_target);
             // send round result only to host
-            send_round_result_data(host->client_id);
+            if (Client* host_client = host()) {
+                send_round_result_data(host_client->client_id);
+            }
         } else {
             result_time -= delta_time;
             if (result_time <= 0) {
@@ -138,15 +97,19 @@ void RightOnTime_Minigame::update(int delta_time) {
                 current_phase = 0;
                 time = 0;
                 result_time = 5 SECONDS;
+                countdown.stop();
             }
         }
     }
     else if (current_round == 3 && time >= target->round_3_target + 10 SECONDS) {
         if (current_phase == 0) {
             current_phase = 1;
+            countdown.start(5 SECONDS);
             handle_not_pressed(current_round, target->round_3_target);
             // send round result only to host
-            send_round_result_data(host->client_id);
+            if (Client* host_client = host()) {
+                send_round_result_data(host_client->client_id);
+            }
         } else {
             result_time -= delta_time;
             if (result_time <= 0) {
@@ -154,6 +117,7 @@ void RightOnTime_Minigame::update(int delta_time) {
                 current_phase = 0;
                 time = 0;
                 result_time = 5 SECONDS;
+                countdown.stop();
             }
         }
     }
@@ -162,15 +126,17 @@ void RightOnTime_Minigame::update(int delta_time) {
         for (auto &player : players) {
             player.second.total_diff = abs(player.second.round_1_diff) + abs(player.second.round_2_diff) + abs(player.second.round_3_diff);
         }
-        minigame_timer.clear();
-        start_result();
+        end_game();
+        return;
     }
     else {
         // send minigame data
         int round_target = current_round == 1 ? target->round_1_target : current_round == 2 ? target->round_2_target : target->round_3_target;
         bool round_fadeout = current_round == 1 && time > target->round_1_fadeout ? true : current_round == 2 && time > target->round_2_fadeout ? true : current_round == 3 && time > target->round_3_fadeout ? true : false;
 
-        send_payload_data(host->client_id, round_target, round_fadeout);
+        if (Client* host_client = host()) {
+            send_payload_data(host_client->client_id, round_target, round_fadeout);
+        }
         for (auto &player : players) {
             send_payload_data(player.first->client_id, round_target, round_fadeout);
         }
@@ -198,22 +164,26 @@ void RightOnTime_Minigame::process_input(const MiniGamePayloadType *payload, Cli
     switch(payload->gamestatetype()) {
         case GameStateType_RightOnTime: {
             auto input = payload->gamestatepayload_as_RightOnTimePayload();
+            // Only players that were there at the start play: ignore anyone else
+            auto it = players.find(from);
+            if (input == nullptr || it == players.end()) return;
+            RightOnTime_Minigame_Player_Data &player = it->second;
 
             // First submission wins: ignore duplicate/late taps for a round that's
             // already recorded, so a client-side race can't silently overwrite a
             // good time with a worse one.
             if (current_phase == 0) {
-                if (current_round == 1 && !players[from].round_1_submitted) {
-                    players[from].round_1_diff = input->time() - target->round_1_target;
-                    players[from].round_1_submitted = true;
+                if (current_round == 1 && !player.round_1_submitted) {
+                    player.round_1_diff = input->time() - target->round_1_target;
+                    player.round_1_submitted = true;
                 }
-                else if (current_round == 2 && !players[from].round_2_submitted) {
-                    players[from].round_2_diff = input->time() - target->round_2_target;
-                    players[from].round_2_submitted = true;
+                else if (current_round == 2 && !player.round_2_submitted) {
+                    player.round_2_diff = input->time() - target->round_2_target;
+                    player.round_2_submitted = true;
                 }
-                else if (current_round == 3 && !players[from].round_3_submitted) {
-                    players[from].round_3_diff = input->time() - target->round_3_target;
-                    players[from].round_3_submitted = true;
+                else if (current_round == 3 && !player.round_3_submitted) {
+                    player.round_3_diff = input->time() - target->round_3_target;
+                    player.round_3_submitted = true;
                 }
             }
         }
@@ -266,15 +236,13 @@ void RightOnTime_Minigame::send_round_result_data(int client_id) {
     game->party->send_gamestate([client_id](Client* client) { return client->client_id == client_id; }, builder, gameStatePayload.Union());
 }
 
-void RightOnTime_Minigame::start_result() {
-    send_result_data(host->client_id);
+void RightOnTime_Minigame::send_results() {
+    if (Client* host_client = host()) {
+        send_result_data(host_client->client_id);
+    }
     for (auto &player : players) {
         send_result_data(player.first->client_id);
     }
-
-    result_timer.setTimeout([this]() {
-        finished();
-    }, result_time);
 }
 
 void RightOnTime_Minigame::send_result_data(int client_id) {
@@ -299,29 +267,9 @@ void RightOnTime_Minigame::send_result_data(int client_id) {
 }
 
 std::vector<std::pair<Client *, int>> RightOnTime_Minigame::getMinigameResult() {
-    std::vector<Client*> local_players;
-    for (auto &player : this->players) {
-        local_players.push_back(player.first);
-    }
-
-    sort(local_players.begin(), local_players.end(), [&](Client *a, Client *b) {
-        if (players[a].total_diff == players[b].total_diff)  {
-            return true;
-        }
-        return players[a].total_diff < players[b].total_diff;
-    });
-
-
-    // give placement to players (players can have the same placement)
-    std::vector<std::pair<Client *, int>> result;
-    for (int i = 0; i < local_players.size(); i++) {
-        // if the total_diff value of the previous player is the same, give the same placement as previous player
-        if (i != 0 && players[local_players[i]].total_diff == players[local_players[i - 1]].total_diff ) {
-            int previous_placement = result[i - 1].second;
-            result.push_back(std::make_pair(local_players[i], previous_placement));
-        } else {
-            result.push_back(std::make_pair(local_players[i], i + 1));
-        }
-    }
-    return result;
+    // Lowest total_diff first; players with the same total_diff share a placement
+    std::vector<std::pair<Client*, RightOnTime_Minigame_Player_Data>> items(players.begin(), players.end());
+    return rank_by(items,
+                   [](const auto &item) { return item.first; },
+                   [](const auto &a, const auto &b) { return a.second.total_diff < b.second.total_diff; });
 }

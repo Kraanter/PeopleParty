@@ -1,8 +1,8 @@
 #ifndef PEOPLEPARTY_BACKEND_MARBLE_MANIA_MAP_GENERATOR_H
 #define PEOPLEPARTY_BACKEND_MARBLE_MANIA_MAP_GENERATOR_H
 
+#include <string>
 #include <vector>
-#include <random>
 #include "../../util/math/vector2d.h"
 #include "marble_mania_obstacle.h"
 
@@ -26,8 +26,9 @@ struct ObstacleInfo {
 
 class MarbleManiaMapGenerator {
 public:
+    // Draws from pp::rng() (util/random.h), so pp::seed() reproduces a map
     MarbleManiaMapGenerator(float worldMinX, float worldMaxX, float worldMinY, float worldMaxY, 
-                           float marbleRadius = 15.0f, unsigned int seed = 0);
+                           float marbleRadius = 15.0f);
     
     // Generate all obstacles for the map
     std::vector<ObstacleInfo> GenerateObstacles();
@@ -67,11 +68,9 @@ private:
     float minTilt_;            // Minimum rotation for obstacles/platforms
     float maxTilt_;            // Maximum rotation for obstacles/platforms
     
-    // Random number generation
-    std::mt19937 rng_;
-    std::uniform_real_distribution<float> rotationDist_;
-    std::uniform_real_distribution<float> positionXDist_;
-    std::uniform_real_distribution<float> unitDist_;  // 0.0 to 1.0
+    // Random obstacle rotations are drawn from [-maxRotation_, maxRotation_). Fixed in the
+    // constructor from the default maxTilt_, so SetMaxTilt() doesn't change it (as before).
+    float maxRotation_;
     
     // Obstacle tracking
     std::vector<ObstacleInfo> generatedObstacles_;
