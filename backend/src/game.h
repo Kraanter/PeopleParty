@@ -34,6 +34,8 @@ class MiniGame;
 class Party;
 class GameState;
 class Client;
+class ScenarioDirector;
+struct Scenario;
 
 // The most fixed ticks one wake may run for a state that fell behind; the rest of the backlog is
 // dropped, like GameLoop's catch-up cap for timers
@@ -57,12 +59,22 @@ public:
     // pending, or while the current state ticks and isn't paused
     void refresh_ticker();
     GameState* current_state() const { return current_gamestate; }
-    // Game time in ms (steady_clock, through GameLoop::wake_time so tests drive it). Every clock
-    // read in game logic goes through this, never a std::chrono clock directly.
+    // Game time in ms (steady_clock, through GameLoop::wake_time so tests drive it; a scenario's
+    // virtual clock while one is attached). Every clock read in game logic goes through this, never
+    // a std::chrono clock directly.
     std::int64_t clock_ms() const;
 
+    // Scenario mode (dev only, Phase 2c): adds the scenario's bots and plays its game with them.
+    // Call once, right after start().
+    void attach_scenario(const Scenario& scenario);
+    ScenarioDirector* scenario() const { return director; }
+
     int getPartyId();
+    // A socket message: delivered, then a finished state is replaced
     void process_input(const Message *payload, Client *from);
+    // Delivers a message to the current state (Pause to set_paused) without applying a transition.
+    // The scenario director sends bot input through this from inside advance().
+    void deliver_input(const Message *payload, Client *from);
     void clients_changed(int client_id, bool joined);
     void client_resumed(Client* client);
     void host_disconnected();
@@ -76,8 +88,8 @@ private:
     void apply_pending_transition();
     void on_wake();
 public:
-    std::map<const Client*, std::pair<int, int>> leaderboard; // first is score, seccond is placement
-    std::map<const Client*, std::pair<int, int>> previous_leaderboard;
+    std::map<const Client*, std::pair<int, int>, ClientIdLess> leaderboard; // first is score, seccond is placement
+    std::map<const Client*, std::pair<int, int>, ClientIdLess> previous_leaderboard;
     Party *party;
 
 private:
@@ -86,6 +98,8 @@ private:
     GameState *pending_state = nullptr;
     std::queue<MiniGame *> miniGames;
     std::string last_minigame;
+
+    ScenarioDirector *director = nullptr;
 
     int accumulator = 0;   // game time not yet ticked, ms
     LoopTimerId ticker = 0;

@@ -78,9 +78,14 @@ games use it; the round games still pair the enums by hand until Phase 3); `rank
 better)` (`util/ranking.h`) turns a comparator into "1224" placements; `pp::random_int`/
 `random_unit`/`random_float`/`random_normal`/`shuffle` (`util/random.h`) are the only randomness —
 never `std::rand`, `std::*_distribution` or `std::shuffle`, which differ between libc++ and
-libstdc++; and `game->clock_ms()` is the only clock game logic reads. Look a player up by `Client*`
+libstdc++; and `game->clock_ms()` is the only clock game logic reads (in a scenario it is the
+scenario's virtual clock, see Testing). Look a player up by `Client*`
 with `find` in `process_input`, never `players[from]` (a late joiner would be inserted) or
-`client_repository[id]` (inserts a phantom client).
+`client_repository[id]` (inserts a phantom client). A map or set keyed by `Client*` takes
+`ClientIdLess` (`util/client_order.h`) as its comparator: pointer order is heap-address order, which
+changes between runs, so the same seed would play a different game. A round game overrides
+`round_number()` (the round being played, from the tick its first sub-phase starts) — scenario
+inputs are timed from it.
 
 ### Connection lifecycle
 
@@ -331,6 +336,15 @@ cmake --build build
 ```
 Started from any other directory the server finds no minigames, and starting a game then crashes it.
 
+**Watching a scenario live** (dev only; see Testing for what a scenario is): start the backend with
+`PP_SCENARIO=<name>` (e.g. `PP_SCENARIO=launch_party_basic ./build/PeopleParty-Backend` from
+`backend/`; an unknown name prints the list) and open the host page (`npm run dev` in `frontend/`).
+Every hosted party gets the scenario's bots in the lobby and only its game, for 1 round. Press Start
+to watch the real host views play the script in real time; Start again after the leaderboard replays
+the identical game (the backend logs each play's placements and a frame digest). Phones can't join a
+scenario party, and the replay is only identical while it is the only party on that backend (the
+random source is shared).
+
 **Sanitizer builds and the chaos client** (race/crash checks, see
 `docs/backend-infrastructure-plan.md`). `PP_SANITIZER` (`thread`, `address`, `undefined`,
 comma-combinable except thread+address) adds `-fsanitize=…`; use one build folder per sanitizer,
@@ -418,11 +432,27 @@ proxy.
   `tests/minigame-stage-test.cpp` pins the MiniGame stage machine. `tests/player-removed-test.cpp`
   removes a player mid-game in every minigame — run it on the ASan build after touching a game's
   player bookkeeping. `GameState::live_count()` checks finished states are freed
-  (LeakSanitizer doesn't run on Apple silicon). CMake globs `tests/*.cpp` at configure time:
-  re-run `cmake -S . -B build` after adding a test file. The
+  (LeakSanitizer doesn't run on Apple silicon). CMake globs `tests/*.cpp` and `src/**` at configure
+  time: re-run `cmake -S . -B build` after adding a test or source file. The
   Docker image builds only `--target PeopleParty-Backend`, as Release unless the `BUILD_TYPE`
   build arg says otherwise (`docker-compose-dev.yml` passes `Debug`). For races and crashes use the sanitizer
   builds plus the chaos client (Development Workflows above)
+- **Scenarios** (`backend/src/dev/`, Phase 2c): scripted bot players inside the backend play one
+  minigame from a fixed seed, with timed inputs and expected placements — one per minigame in
+  `src/dev/scenarios/` (listed in `scenarios.cpp`), the regression baseline for any change to a
+  game's logic. A `ScenarioInput` is `{player, round, at, build}`: `at` ms after the PLAYING start
+  (`round = 0`) or after round N starts (`MiniGame::round_number()`), so an early round end doesn't
+  shift later inputs. `build` returns the payload and may read the running game through a public
+  accessor for the answer (`correct_guess()`, `is_target_cell()`, …). The `ScenarioDirector` (owned
+  by `Game`) adds the bots (`Client::scripted`), pins the settings, calls `pp::seed` right before the
+  minigame is constructed, and sends each input through `Game::deliver_input` before the tick it is
+  due in, with `clock_ms()` on a virtual clock. `tests/scenario-test.cpp` plays every scenario
+  twice: expected placements, no input that fell due outside PLAYING or was never sent, and the
+  same placements and frame digest on the replay. `physics` scenarios (Box2D/float games) check
+  exact placements only on macOS arm64, where they were recorded. To write one: add the file and
+  its table entry, run `PP_SCENARIO_PRINT=1 ./build/Tests -tc=Scenarios -sc=<name>` for the actual
+  placements and an input trace, check they are what the script intends, and paste them in. Watch
+  it live with `PP_SCENARIO` (Development Workflows above). A new minigame gets a scenario too
 
 ---
 
@@ -436,7 +466,9 @@ proxy.
 `backend/src/util/random.h` · placements `backend/src/util/ranking.h` · time macros `backend/src/util/defines.h` · globals
 `backend/src/util/globals.h` · outbound message builders
 `backend/src/util/flatbuffer/flatbuffer_message_builder.h/cpp` · shared typedefs
-`backend/src/util/typedefs.h` · per-socket data `backend/src/util/socketdata.h` · reconnect
+`backend/src/util/typedefs.h` · `Client*` map order `backend/src/util/client_order.h` ·
+scenarios `backend/src/dev/` (director `scenario_director.h/cpp`, types `scenario.h`, one file per
+game in `scenarios/`) · per-socket data `backend/src/util/socketdata.h` · reconnect
 grace/close codes/heartbeat `backend/src/util/connection.h` · minigame
 settings/enable keys `backend/src/partyprep/party_settings.cpp` · generated header
 `backend/src/flatbuffer/messageClass_generated.h`

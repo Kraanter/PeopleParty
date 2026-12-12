@@ -15,6 +15,12 @@ public:
     std::string get_display_name() override;
     std::string get_camel_case_name() override;
     std::string get_description() override;
+    int round_number() const override { return round; }
+    // Read by the dev scenarios (src/dev/scenarios): keep through Phase 3
+    // Whether grid cell (x, y) holds the symbol players are looking for this round
+    bool is_target_cell(int x, int y) const {
+        return x >= 0 && x < (int)grid.size() && y >= 0 && y < (int)grid[x].size() && grid[x][y] == target_card;
+    }
 protected:
     void on_start() override;
     void on_tick(int delta_time) override;
@@ -24,7 +30,7 @@ private:
     int remaining_time;
     int max_on_card;
     int grid_size;
-    int round;
+    int round = 0;
     int max_correct;
     int unique_symbols;
     int active_players;

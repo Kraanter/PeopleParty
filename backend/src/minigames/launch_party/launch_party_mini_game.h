@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include "../minigame.h"
+#include "../../util/client_order.h"
 
 struct LaunchParty_Player_Data {
     int reaction_time;
@@ -12,7 +13,7 @@ struct LaunchParty_Player_Data {
 
 class LaunchParty_Minigame : public MiniGame {
 private:
-    std::map<Client*, LaunchParty_Player_Data> players;
+    std::map<Client*, LaunchParty_Player_Data, ClientIdLess> players;
     int phase = 0; // 0 = lights slowly go red, 1 = wait for light to turn green, 2 = light is green and wait for players, 3 = practice round result
     int lights_time;
     int wait_for_green_time;
@@ -27,6 +28,8 @@ public:
     std::string get_display_name() override { return "Launch Party"; };
     std::string get_camel_case_name() override { return "launchParty"; };
     std::string get_description() override { return "Test your reaction time!"; };
+    // The practice round is round 1, the scored round 2 (Phase 3c makes these 2 scored rounds)
+    int round_number() const override { return practice_round ? 1 : 2; }
 protected:
     void on_start() override;
     void on_tick(int delta_time) override;

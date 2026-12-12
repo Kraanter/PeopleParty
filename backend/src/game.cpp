@@ -6,6 +6,7 @@
 #include "util/flatbuffer/flatbuffer_message_builder.h"
 #include "util/game_loop.h"
 #include "util/random.h"
+#include "dev/scenario_director.h"
 
 Game::Game(Party* party) {
     this->party = party;
@@ -19,6 +20,9 @@ void Game::start() {
 }
 
 void Game::add_minigames() {
+    // A scenario pins the settings and reseeds right before the constructors draw
+    if (director != nullptr) director->on_queue_fill();
+
     std::vector<MiniGame *> temp_minigames;
 
     if (party->settings->IsMiniGameEnabled("crazy_counting")) { temp_minigames.push_back(new CrazyCounting_MiniGame(this)); }
@@ -59,20 +63,30 @@ Game::~Game() {
     }
     current_gamestate = nullptr;
     pending_state = nullptr;
+    delete director;
+    director = nullptr;
+}
+
+void Game::attach_scenario(const Scenario& scenario) {
+    if (director != nullptr) return;
+    director = new ScenarioDirector(this, scenario);
 }
 
 void Game::process_input(const Message* payload, Client* from) {
-    assert_loop_thread();
-    if (current_gamestate != nullptr) {
-        if (payload->type() == MessageType_Pause) {
-            // Every state pauses the same way (PartyPrep ignores it: the lobby isn't pausable)
-            auto pause = payload->payload_as_PausePayloadType();
-            if (pause != nullptr) current_gamestate->set_paused(pause->pause());
-        } else {
-            current_gamestate->process_input(payload, from);
-        }
-    }
+    deliver_input(payload, from);
     apply_pending_transition();
+}
+
+void Game::deliver_input(const Message* payload, Client* from) {
+    assert_loop_thread();
+    if (current_gamestate == nullptr) return;
+    if (payload->type() == MessageType_Pause) {
+        // Every state pauses the same way (PartyPrep ignores it: the lobby isn't pausable)
+        auto pause = payload->payload_as_PausePayloadType();
+        if (pause != nullptr) current_gamestate->set_paused(pause->pause());
+    } else {
+        current_gamestate->process_input(payload, from);
+    }
 }
 
 void Game::advance(int elapsed) {
@@ -85,8 +99,17 @@ void Game::advance(int elapsed) {
 
     accumulator += elapsed;
     for (int steps = 0; accumulator >= state->tick_interval && steps < MAX_CATCHUP_STEPS; steps++) {
+        if (director != nullptr) {
+            // Bot input due by the end of this tick lands before it, as socket input would
+            director->before_tick(state, state->tick_interval);
+            if (pending_state != nullptr) {
+                apply_pending_transition();
+                return;
+            }
+        }
         state->countdown.tick(state->tick_interval);  // the time-left is exact, for every state
         state->tick(state->tick_interval);
+        if (director != nullptr) director->after_tick(state);
         accumulator -= state->tick_interval;
         if (pending_state != nullptr) {
             // The state finished: the next one starts with an empty accumulator
@@ -111,7 +134,9 @@ void Game::state_finished(GameState* state) {
             party->settings->game_finished = true;
         }
         // Called once: RPSBracket's result pops its bracket
-        update_leaderboard(minigame->getMinigameResult());
+        std::vector<std::pair<Client*, int>> result = minigame->getMinigameResult();
+        if (director != nullptr) director->on_result(result);
+        update_leaderboard(result);
         pending_state = new Leaderboard(this);
     } else {
         // PartyPrep or Leaderboard
@@ -158,6 +183,7 @@ void Game::on_wake() {
 }
 
 std::int64_t Game::clock_ms() const {
+    if (director != nullptr) return director->clock_ms();
     return std::chrono::duration_cast<std::chrono::milliseconds>(GameLoop::wake_time().time_since_epoch()).count();
 }
 
@@ -217,7 +243,7 @@ bool cmp(std::pair<const Client*, std::pair<int, int>>& a, std::pair<const Clien
     return a.second.first > b.second.first; 
 } 
 
-void sort(std::map<const Client*, std::pair<int, int>>& M) { 
+void sort(std::map<const Client*, std::pair<int, int>, ClientIdLess>& M) { 
     std::vector<std::pair<const Client*, std::pair<int, int>>> A; 
     for (auto& it : M) { 
         A.push_back(it); 

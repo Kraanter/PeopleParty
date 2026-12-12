@@ -4,6 +4,7 @@
 #include <map>
 #include <math.h>
 #include "../minigame.h"
+#include "../../util/client_order.h"
 
 struct RightOnTime_Minigame_Player_Data {
     int round_1_diff;
@@ -27,7 +28,7 @@ struct RightOnTime_Minigame_Target {
 class RightOnTime_Minigame : public MiniGame {
 private:
     int result_time = 5 SECONDS;
-    std::map<Client*, RightOnTime_Minigame_Player_Data> players;
+    std::map<Client*, RightOnTime_Minigame_Player_Data, ClientIdLess> players;
     RightOnTime_Minigame_Target* target;
     int current_round = 1;
     int current_phase = 0; // 0 = play minigame, 1 = round result
@@ -40,6 +41,10 @@ public:
     std::string get_display_name() override { return "Right On Time"; };
     std::string get_camel_case_name() override { return "rightOnTime"; };
     std::string get_description() override { return "Stop the clock when the time is right, should be easy right?"; };
+    int round_number() const override { return current_round; }
+    // Read by the dev scenarios (src/dev/scenarios): keep through Phase 3
+    // The current round's target time in ms (a submission scores `time - target`); 0 after round 3
+    int current_target() const;
 protected:
     void on_start() override;
     void on_tick(int delta_time) override;

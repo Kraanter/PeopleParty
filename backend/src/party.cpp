@@ -4,6 +4,7 @@
 #include "util/game_loop.h"
 #include "util/random.h"
 #include "game.h"
+#include "dev/scenario_director.h"
 
 Party::Party(bool local_env) {
   party_id = generate_party_id();
@@ -86,7 +87,15 @@ const Countdown *Party::current_countdown() {
 
 const void Party::send_gamestate(const std::function<bool(Client *)> &expression, flatbuffers::FlatBufferBuilder &builder,
                            flatbuffers::Offset<> gamestate) {
-    send_message(expression, finish_message(builder, MessageType_MiniGame, Payload_MiniGamePayloadType, gamestate, current_countdown()));
+    std::string message = finish_message(builder, MessageType_MiniGame, Payload_MiniGamePayloadType, gamestate, current_countdown());
+    // A scenario fingerprints every minigame frame (not heartbeats or pause broadcasts, whose
+    // timing is the wall clock's), to check a replay is identical
+    if (ScenarioDirector* director = game != nullptr ? game->scenario() : nullptr) {
+        for (Client* client : get_clients()) {
+            if (expression(client)) director->on_sent(client, message);
+        }
+    }
+    send_message(expression, message);
 }
 
 const void Party::send_party_prep(const std::function<bool(Client *)> &expression, flatbuffers::FlatBufferBuilder &builder,

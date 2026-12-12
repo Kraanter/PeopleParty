@@ -22,6 +22,15 @@ RightOnTime_Minigame::~RightOnTime_Minigame() {
     delete target;
 }
 
+int RightOnTime_Minigame::current_target() const {
+    switch (current_round) {
+        case 1: return target->round_1_target;
+        case 2: return target->round_2_target;
+        case 3: return target->round_3_target;
+        default: return 0;
+    }
+}
+
 void RightOnTime_Minigame::on_start() {
     // The play phase has no public countdown (the target time is the answer): the base stopped it
     time = 0;

@@ -7,8 +7,9 @@
 
 // Every minigame played start to finish by players that never send input, on virtual time. It
 // catches a stage machine that hangs, a state that leaks a ticker and a finished state that isn't
-// freed, in seconds instead of a sanitizer sweep. Phase 2c's scenarios replace it with scripted
-// games that check outcomes.
+// freed, in seconds instead of a sanitizer sweep. It sits next to the scenarios (scenario-test.cpp),
+// which play scripted games and check outcomes: idle players are their own path (no input at all,
+// every game must still end), and these runs aren't seeded, so they vary from run to run.
 
 namespace {
 

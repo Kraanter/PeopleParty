@@ -8,6 +8,28 @@
 #include "util/socketdata.h"
 #include "util/connection.h"
 #include "util/game_loop.h"
+#include "dev/scenario_director.h"
+#include "dev/scenarios/scenarios.h"
+
+// Dev only: the scenario every hosted party plays (PP_SCENARIO=<name>), else nullptr. Production
+// never sets the variable.
+const Scenario *live_scenario = nullptr;
+
+// Resolves PP_SCENARIO once at startup. An unknown name stops the server with the list of names.
+void load_live_scenario() {
+  const char *name = std::getenv("PP_SCENARIO");
+  if (name == nullptr || *name == '\0') return;
+
+  live_scenario = find_scenario(name);
+  if (live_scenario == nullptr) {
+    std::cout << "unknown PP_SCENARIO '" << name << "', available:";
+    for (const Scenario &scenario : all_scenarios()) std::cout << " " << scenario.name;
+    std::cout << std::endl;
+    std::exit(1);
+  }
+  std::cout << "scenario mode: every hosted party plays " << live_scenario->name
+            << " (press Start; Start again after the leaderboard replays it)" << std::endl;
+}
 
 void send_heart_beats() {
   std::vector<Party*> parties = party_repository.GetParties();
@@ -40,7 +62,8 @@ void sweep_detached_clients() {
   std::vector<int> expired_players;
   std::vector<int> expired_parties;
 
-  for (Client *client : client_repository.Find([](Client *c) { return c->detached; })) {
+  // Scenario bots are never detached; skip them anyway, they have no socket to come back on
+  for (Client *client : client_repository.Find([](Client *c) { return c->detached && !c->scripted; })) {
     auto detached_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - client->detached_at).count();
     if (client->isHost) {
       if (detached_ms >= HOST_RECONNECT_GRACE && client->party != nullptr) {
@@ -150,6 +173,7 @@ int listen_port() {
 void WebSocket::init() {
   // One thread for everything: the timer on this thread's uWS loop (the one the App below runs on)
   // drives every game's tick and these tasks
+  load_live_scenario();
   GameLoop::start();
   GameLoop::every(HEARTBEAT_INTERVAL, send_heart_beats);
   GameLoop::every(1 SECONDS, sweep_detached_clients);
@@ -189,6 +213,15 @@ void WebSocket::init() {
                      res->write("Invalid room code");
                      res->end();
                      return;
+                 }
+
+                 // A scenario party replays one scripted game: a real player would change it
+                 Game *party_game = party_repository[party_id]->game;
+                 if (party_game != nullptr && party_game->scenario() != nullptr) {
+                   res->writeStatus("400");
+                   res->write("Scenario party, joining is disabled");
+                   res->end();
+                   return;
                  }
 
                  bool uniuqeName = true;
@@ -260,6 +293,9 @@ void WebSocket::init() {
 
                  send_host_message(ws);
                  p->start_game();
+                 if (live_scenario != nullptr) {
+                   p->game->attach_scenario(*live_scenario);
+                 }
                },
            .message =
                [](auto *ws, std::string_view message, uWS::OpCode opCode) {

@@ -7,14 +7,15 @@
 
 #include <map>
 #include "../minigame.h"
+#include "../../util/client_order.h"
 
 class BusinessBailout_Minigame : public MiniGame {
 private:
     int minigame_time = 0;
     // The non-host clients when the game started (hides MiniGame::players())
     std::vector<Client*> players;
-    std::map<Client*, int> player_bail_values;
-    std::map<Client*, int> player_bail_times;
+    std::map<Client*, int, ClientIdLess> player_bail_values;
+    std::map<Client*, int, ClientIdLess> player_bail_times;
     unsigned int time = 0;
     int value = 0;
     const int min_duration = 15 SECONDS;

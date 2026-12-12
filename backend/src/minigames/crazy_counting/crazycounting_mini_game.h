@@ -22,6 +22,8 @@ public:
     std::string get_display_name() override;
     std::string get_camel_case_name() override;
     std::string get_description() override;
+    // Read by the dev scenarios (src/dev/scenarios): keep through Phase 3
+    int target_count() const { return entity_count; }
 protected:
     void on_start() override;
     void on_tick(int delta_time) override;

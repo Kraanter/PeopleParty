@@ -46,6 +46,12 @@ public:
 
     std::vector<std::pair<Client*, int>> getMinigameResult() override;
     void clients_changed(int client_id, bool joined) override;
+    int round_number() const override { return current_round; }
+
+    // Read by the dev scenarios (src/dev/scenarios): keep through Phase 3
+    // Returns left-to-right position index (0-based) of the ball cup
+    int get_ball_position_index() const;
+    int cup_count() const { return (int)cups.size(); }
 
 protected:
     void on_start() override;
@@ -69,8 +75,6 @@ private:
     void update_cup_positions(int dt);
     void start_next_swap();
 
-    // Returns left-to-right position index (0-based) of the ball cup
-    int get_ball_position_index() const;
     // Returns cup array indices sorted by ascending x_pos
     std::vector<int> get_cups_sorted_by_x() const;
 

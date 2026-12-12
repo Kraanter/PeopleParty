@@ -5,6 +5,7 @@
 
 #include "party.h"
 #include "util/typedefs.h"
+#include "util/client_order.h"
 
 class Party;
 
@@ -24,6 +25,9 @@ class Client {
   // Removed from its party (ClientRepository::RemoveClient): hidden from every lookup, but kept
   // alive until the party ends, because a running minigame may still hold this Client*
   bool removed = false;
+  // A scenario bot (dev only, Phase 2c): no socket and never detached, so never swept; its input
+  // comes from the ScenarioDirector
+  bool scripted = false;
 
  public:
   Client();

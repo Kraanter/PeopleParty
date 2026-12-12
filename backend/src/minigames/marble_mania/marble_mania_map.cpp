@@ -304,7 +304,9 @@ void MarbleManiaMap::computeFinalPlacements_() {
         rows.push_back(Row{ c, m.HasFinished(), m.GetTimeToFinish(), m.GetWorldPosition().y });
     }
 
-    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b){
+    // Stable, over rows in client_id order (marbles_ is ClientIdLess-ordered): marbles that tie
+    // (same finish tick) keep that order on every run and every standard library
+    std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b){
         if (a.finished != b.finished) return a.finished > b.finished; // finished first
         if (a.finished) return a.t < b.t;                             // faster is better
         return a.y > b.y;                                             // farther down

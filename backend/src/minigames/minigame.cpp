@@ -98,10 +98,8 @@ std::vector<Client*> MiniGame::players() const {
     return result;
 }
 
-void MiniGame::send_payload(const std::function<bool(Client*)>& filter, flatbuffers::FlatBufferBuilder& builder,
-                            GameStateType type, GameStatePayload tag, flatbuffers::Offset<void> payload) {
-    auto name = builder.CreateString(get_camel_case_name());
-    auto wrapper = CreateMiniGamePayloadType(builder, name, type, tag, payload);
+void MiniGame::send_wrapper(const std::function<bool(Client*)>& filter, flatbuffers::FlatBufferBuilder& builder,
+                            flatbuffers::Offset<MiniGamePayloadType> wrapper) {
     game->party->send_gamestate(filter, builder, wrapper.Union());
 }
 

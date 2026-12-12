@@ -48,6 +48,7 @@ public:
     std::string get_display_name() override { return "Team-Based Pong"; };
     std::string get_camel_case_name() override { return "teambasedPong"; };
     std::string get_description() override { return "Work together to control your paddle and defeat the other team!"; };
+    int round_number() const override { return current_round; }
     
 protected:
     void on_start() override;
