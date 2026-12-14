@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "minigame-test-cases.h"
 #include "test-party.h"
 
 // A player removed mid-game, the way the sweep removes one whose reconnect grace expired
@@ -68,49 +69,16 @@ std::vector<std::string> play_with_removal(const std::string& game, int players)
 
 }  // namespace
 
-TEST_CASE("Removed player: business_bailout") {
-    CHECK_EQ(play_with_removal("business_bailout", 4), PLAYED);
+TEST_CASE("Removed player") {
+    for (const MiniGameTestCase& c : minigame_test_cases()) {
+        SUBCASE(c.key.c_str()) {
+            CHECK_EQ(play_with_removal(c.key, c.players), c.screens);
+        }
+    }
 }
 
-TEST_CASE("Removed player: crazy_counting") {
-    CHECK_EQ(play_with_removal("crazy_counting", 4), PLAYED);
-}
-
-TEST_CASE("Removed player: highway_hustle") {
-    CHECK_EQ(play_with_removal("highway_hustle", 4), PLAYED_WITH_LINGER);
-}
-
-TEST_CASE("Removed player: launch_party") {
-    CHECK_EQ(play_with_removal("launch_party", 4), PLAYED);
-}
-
-TEST_CASE("Removed player: marble_mania") {
-    CHECK_EQ(play_with_removal("marble_mania", 4), PLAYED_WITH_LINGER);
-}
-
-TEST_CASE("Removed player: memory_mixer") {
-    CHECK_EQ(play_with_removal("memory_mixer", 4), PLAYED);
-}
-
-TEST_CASE("Removed player: right_on_time") {
-    CHECK_EQ(play_with_removal("right_on_time", 4), PLAYED);
-}
-
-TEST_CASE("Removed player: rps_bracket") {
-    CHECK_EQ(play_with_removal("rps_bracket", 4), PLAYED);
+TEST_CASE("Removed player: rps_bracket with 2 players (the remaining one wins its match)") {
     CHECK_EQ(play_with_removal("rps_bracket", 2), PLAYED);
-}
-
-TEST_CASE("Removed player: shell_shuffle") {
-    CHECK_EQ(play_with_removal("shell_shuffle", 4), PLAYED);
-}
-
-TEST_CASE("Removed player: teambased_pong") {
-    CHECK_EQ(play_with_removal("teambased_pong", 4), PLAYED);
-}
-
-TEST_CASE("Removed player: unscrambled") {
-    CHECK_EQ(play_with_removal("unscrambled", 4), PLAYED);
 }
 
 TEST_CASE("Removed player: an RPS match against a removed player is forfeited at once") {

@@ -126,7 +126,7 @@ TEST_CASE("Every registered minigame has a scenario, and every scenario a regist
     }
     for (const MiniGameRegistration& registration : minigame_registry()) {
         CHECK_MESSAGE(scenario_games.count(registration.key) == 1,
-                      "minigame " << registration.key << " has no scenario in src/dev/scenarios/");
+                      "minigame " << std::string(registration.key) << " has no scenario in src/dev/scenarios/");
     }
 }
 

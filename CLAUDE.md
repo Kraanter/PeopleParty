@@ -14,11 +14,16 @@ Use the dedicated skills for this — each has the full step-by-step procedure, 
 read first, and pitfalls:
 
 1. `create-minigame-schemas` — FlatBuffer `.fbs` files under `schemes/minigamedata/{GameName}/`
-2. `create-minigame-backend` — C++ class under `backend/src/minigames/{game_name}/`
+2. `create-minigame-backend` — C++ class under `backend/src/minigames/{game_name}/` (`MiniGame`, or
+   `RoundMiniGame<Player>` for a game played in rounds), plus everything else a new game needs: the
+   registry entry, a dev scenario, a row in `backend/tests/minigame-test-cases.h` and a chaos bot
+   case
 3. `create-minigame-frontend` — Vue components under `frontend/src/components/{gameName}/`
 
 Schemas must be created and built (`npm run build:macos`/`build:nix`/`build:windows`) before the
 backend/frontend skills can reference the generated `GameStateType_`/`GameStateType` enum values.
+`npm run check:minigames` also wants the frontend views, so after the backend step alone it reports
+them missing; that's expected until step 3.
 
 ## Architecture
 
@@ -335,8 +340,8 @@ during the grace period.
   the standard `: byte` + SCREAMING_SNAKE_CASE convention instead. Also avoid the raw
   `phase: byte`/`game_phase: ubyte` pattern seen in a couple of payloads that mirrors an enum
   without actually using it — declare and reuse the real enum type
-- **No `namespace` declarations, no `file_identifier`** — genuinely zero exceptions across all 56
-  `.fbs` files in the repo. Every schema file ends with `root_type {MainTableName};`
+- **No `namespace` declarations, no `file_identifier`** — genuinely zero exceptions across every
+  `.fbs` file in the repo, the generated ones included. Every schema file ends with `root_type {MainTableName};`
 - Joystick-based games reuse the shared `JoystickDataPayload.fbs`/`JoystickEventPayload.fbs` at the
   root of `schemes/minigamedata/` — don't create new ones
 
@@ -379,13 +384,14 @@ cmake -S . -B build-asan -DCMAKE_TOOLCHAIN_FILE=$PWD/build/conan_toolchain.cmake
 cmake --build build-tsan && cmake --build build-asan
 cd ..
 npm run chaos -- --game launch_party --players 4 --loops 2   # against a backend already running on :7899
-scripts/chaos-client/sanitizer-run.sh backend/build-tsan backend/build-tsan/chaos-logs   # all 11 games, summary
+scripts/chaos-client/sanitizer-run.sh backend/build-tsan backend/build-tsan/chaos-logs   # every registered game, summary
 # TSan and ASan sweeps side by side, 6 games at once each (about 2 minutes instead of 20)
 PORT_BASE=17900 CHAOS_JOBS=6 scripts/chaos-client/sanitizer-run.sh backend/build-tsan backend/build-tsan/chaos-logs &
 PORT_BASE=18000 CHAOS_JOBS=6 scripts/chaos-client/sanitizer-run.sh backend/build-asan backend/build-asan/chaos-logs &
 wait
 ```
-The runner gives every game a fresh backend on its own port (`PORT_BASE + i`, through the
+With no game arguments after the two folders, the runner plays every key in the minigame registry.
+It gives every game a fresh backend on its own port (`PORT_BASE + i`, through the
 `PP_PORT` environment variable the backend reads; it defaults to 7899, which nginx and the compose
 files expect, so deploys never set it) and runs `CHAOS_JOBS` games at once (default 4).
 `scripts/chaos-client/` is a small Node ≥ 22 TypeScript client (`tsx`): a host plus bots playing
@@ -452,10 +458,12 @@ proxy.
   (`GameLoop::set_test_now`, so input sent between steps happens at that time too) — see
   `tests/game-flow-test.cpp`. `tests/minigame-registry-test.cpp` covers the registry, the settings
   it builds and the queue. `tests/minigame-idle-test.cpp` plays every minigame start to finish
-  with idle players (a new minigame must end on its own, or that test needs scripted input), and
+  with idle players (a new minigame must end on its own), one row per game in
+  `tests/minigame-test-cases.h` (its expected screens; a coverage case fails for a registered game
+  without a row), and
   `tests/minigame-stage-test.cpp` pins the MiniGame stage machine, `tests/round-minigame-test.cpp`
   the `RoundMiniGame` round loop. `tests/player-removed-test.cpp`
-  removes a player mid-game in every minigame — run it on the ASan build after touching a game's
+  removes a player mid-game in every minigame (the same rows) — run it on the ASan build after touching a game's
   player bookkeeping. `GameState::live_count()` checks finished states are freed
   (LeakSanitizer doesn't run on Apple silicon). CMake globs `tests/*.cpp` and `src/**` at configure
   time: re-run `cmake -S . -B build` after adding a test or source file. The
@@ -533,7 +541,8 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
   appear in the settings or the queue. That file is the only one that includes minigame headers.
   The entry's `key` is the **snake_case backend folder name** (`"shell_shuffle"`), not the
   camelCase name: it's the settings key the host toggles. `npm run check:minigames` checks every
-  folder has exactly one entry and that its `make<Class>` is a class from that folder
+  folder has exactly one entry and that its `make<Class>` is a class from that folder. `Tests`
+  then requires a scenario and a `tests/minigame-test-cases.h` row for every entry
 - Player limits live only in the registry entry (`.min_players`, `.max_players`, defaults 1 and -1
   = no limit), never in the constructor. The host's settings receive them in `FBMiniGameSetting`
   (`min_players`/`max_players`), so the frontend needs no copy

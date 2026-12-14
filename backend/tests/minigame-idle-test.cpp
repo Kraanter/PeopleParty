@@ -1,8 +1,10 @@
 #include <doctest/doctest.h>
 
+#include <set>
 #include <string>
 #include <vector>
 
+#include "minigame-test-cases.h"
 #include "test-party.h"
 
 // Every minigame played start to finish by players that never send input, on virtual time. It
@@ -52,48 +54,27 @@ std::vector<std::string> play_idle(const std::string& game, int players, bool hi
 
 }  // namespace
 
-TEST_CASE("Idle minigame: business_bailout (the crash point stays hidden)") {
-    CHECK_EQ(play_idle("business_bailout", 4, true), PLAYED);
+TEST_CASE("Idle minigame") {
+    for (const MiniGameTestCase& c : minigame_test_cases()) {
+        SUBCASE(c.key.c_str()) {
+            CHECK_EQ(play_idle(c.key, c.players, c.hidden_while_playing), c.screens);
+        }
+    }
 }
 
-TEST_CASE("Idle minigame: crazy_counting") {
-    CHECK_EQ(play_idle("crazy_counting", 4), PLAYED);
-}
-
-TEST_CASE("Idle minigame: highway_hustle") {
-    CHECK_EQ(play_idle("highway_hustle", 4), PLAYED_WITH_LINGER);
-}
-
-TEST_CASE("Idle minigame: launch_party") {
-    CHECK_EQ(play_idle("launch_party", 4), PLAYED);
-}
-
-TEST_CASE("Idle minigame: marble_mania") {
-    CHECK_EQ(play_idle("marble_mania", 4), PLAYED_WITH_LINGER);
-}
-
-TEST_CASE("Idle minigame: memory_mixer") {
-    CHECK_EQ(play_idle("memory_mixer", 4), PLAYED);
-}
-
-TEST_CASE("Idle minigame: right_on_time") {
-    CHECK_EQ(play_idle("right_on_time", 4), PLAYED);
-}
-
-TEST_CASE("Idle minigame: rps_bracket") {
-    CHECK_EQ(play_idle("rps_bracket", 4), PLAYED);
-    // An odd count gives one player a bye
+TEST_CASE("Idle minigame: rps_bracket with an odd player count (one player gets a bye)") {
     CHECK_EQ(play_idle("rps_bracket", 3), PLAYED);
 }
 
-TEST_CASE("Idle minigame: shell_shuffle") {
-    CHECK_EQ(play_idle("shell_shuffle", 4), PLAYED);
-}
-
-TEST_CASE("Idle minigame: teambased_pong") {
-    CHECK_EQ(play_idle("teambased_pong", 4), PLAYED);
-}
-
-TEST_CASE("Idle minigame: unscrambled") {
-    CHECK_EQ(play_idle("unscrambled", 4), PLAYED);
+// A new minigame adds a row to tests/minigame-test-cases.h, like its scenario (scenario-test.cpp)
+TEST_CASE("Every registered minigame has a test row, and every row a registered minigame") {
+    std::set<std::string> rows;
+    for (const MiniGameTestCase& c : minigame_test_cases()) {
+        CHECK_MESSAGE(find_minigame(c.key) != nullptr, "test row " << c.key << " is not a registered minigame");
+        CHECK_MESSAGE(rows.insert(c.key).second, "minigame " << c.key << " has two test rows");
+    }
+    for (const MiniGameRegistration& registration : minigame_registry()) {
+        CHECK_MESSAGE(rows.count(registration.key) == 1,
+                      "minigame " << std::string(registration.key) << " has no row in tests/minigame-test-cases.h");
+    }
 }

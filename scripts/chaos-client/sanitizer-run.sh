@@ -7,7 +7,8 @@
 #
 #   <build-dir>  backend build folder holding PeopleParty-Backend, e.g. backend/build-tsan
 #   <log-dir>    where per-game logs and summary.txt go, e.g. backend/build-tsan/chaos-logs
-#   [game ...]   snake_case minigame keys (default: all 11)
+#   [game ...]   snake_case minigame keys (default: every game in the minigame registry,
+#                backend/src/minigames/minigame_registry.cpp)
 #   --summarize  only re-print the summary of an earlier run's logs
 #
 # CHAOS_ARGS overrides the client arguments (default: --players 4 --loops 2), e.g. a
@@ -130,8 +131,14 @@ shift 2
 if [ $# -gt 0 ]; then
   GAMES=("$@")
 else
-  GAMES=(business_bailout crazy_counting highway_hustle marble_mania memory_mixer rps_bracket
-         launch_party right_on_time unscrambled shell_shuffle teambased_pong)
+  # Every registered minigame, one {.key = "..."} entry per line (comment lines skipped). A plain
+  # word-split array: macOS's bash 3.2 has no mapfile, and keys are snake_case words.
+  REGISTRY="$ROOT/backend/src/minigames/minigame_registry.cpp"
+  GAMES=($(grep -v '^[[:space:]]*//' "$REGISTRY" | sed -n 's/.*{[[:space:]]*\.key[[:space:]]*=[[:space:]]*"\([a-z0-9_]*\)".*/\1/p'))
+  if [ ${#GAMES[@]} -eq 0 ]; then
+    echo "no minigames found in $REGISTRY" >&2
+    exit 2
+  fi
 fi
 read -r -a CLIENT_ARGS <<< "${CHAOS_ARGS:---players 4 --loops 2}"
 JOBS=${CHAOS_JOBS:-4}

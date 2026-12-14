@@ -38,10 +38,18 @@ Before writing any schemas, read existing examples to match established patterns
 **Required reading — build system**:
 - `schemes/builder.sh` — understand how auto-generation works:
   - Phase 1 recursively scans `schemes/minigamedata/*.fbs`, strips `"Payload"` from table names to
-    build `enum GameStateType`, and writes `schemes/payloadtypes/MiniGamePayloadType.fbs`
+    build `enum GameStateType`, and writes `schemes/payloadtypes/MiniGamePayloadType.fbs`: the enum,
+    `union GameStatePayload` and the `MiniGamePayloadType` wrapper every minigame frame travels in.
+    The wrapper carries `minigame` (the camelCase name), the type/union pair, and `round`/`max_rounds`,
+    which the backend fills for round games (`MiniGame::send<T>`)
   - Phase 2 scans `schemes/payloadtypes/*.fbs` (non-recursive), strips `"PayloadType"` from
-    filenames to build `enum MessageType`, and writes `schemes/messageClass.fbs`
+    filenames to build `enum MessageType`, and writes `schemes/messageClass.fbs`. It also includes
+    `schemes/shared/*.fbs`: tables that are neither a message nor a game state type, such as
+    `FBStateTimer`, the root `Message.timer` (the state's public time-left, stamped by the server on
+    every frame)
   - Enum integer values depend on filesystem order — **never hardcode them**
+  - Never put a new minigame file in `payloadtypes/` or `shared/`: only `minigamedata/` files become
+    `GameStateType` values
 
 ### Step 2 — Determine Required Files
 
@@ -100,7 +108,11 @@ type — there's no reason to duplicate it as a raw byte in new schemas.
 - **No namespaces** — never add `namespace` declarations (zero exceptions in the codebase)
 - **No file_identifiers** — never add `file_identifier` (zero exceptions in the codebase)
 - Helper tables (`FB`-prefixed) are defined in the **same file** as the table that uses them
-- Enums are defined in the same file as the table that uses them
+- Enums are defined in the same file as the table that uses them. **When two payload files need the
+  same enum or helper table**, define it once and `include` that file from the other:
+  `include "{GameName}HostPayload.fbs";` as the first line (precedent:
+  `RPSBracket/RPSBracketPlayerInputPayload.fbs`). All schemas share one global namespace, so a
+  second definition clashes. Don't fall back to a raw `byte` field instead
 - FlatBuffer strings/vectors must be created before the table referencing them (relevant for C++
   usage, but the schema itself just declares them)
 
@@ -135,14 +147,27 @@ root_type {GameName}ResultPayload;
 **Host payload** — typically includes a timer:
 ```fbs
 table {GameName}HostPayload {
-  time_left: int;  // milliseconds
+  time_left: int;  // milliseconds; -1 when there is no timer or it's secret
   // ... game-specific fields
 }
 
 root_type {GameName}HostPayload;
 ```
 
-**Player input payload** — minimal, only the action:
+A payload `time_left` is still needed: the frontend doesn't read `Message.timer` yet. It follows
+the backend's countdown rule (`countdown.start_hidden`): **a phase whose length gives the answer
+away** (a random wait, a secret end time) sends -1, and **no field may carry that length or end
+time**. A player payload needs a `time_left` only if the phone shows a timer; the same rule applies.
+
+**Secrets in general:** everything in a payload reaches the client, even fields the view doesn't
+render. A value drawn before its reveal (the signal that will show, the cup with the ball, the
+target) must have a neutral value for the frames sent before the reveal: an enum `NONE = 0` member,
+or -1. Design the field so that value exists.
+
+**Player input payload** — minimal, only the action. The backend's dev scenario bots and the chaos
+client (`scripts/chaos-client/bots.mts`) build it too, so keep it to what the phone decides. A bare
+button press can be an **empty table** (`table {GameName}PlayerInputPayload {}`): the message's
+type says what happened, and flatc generates `Create{GameName}PlayerInputPayload(builder)`:
 ```fbs
 table {GameName}PlayerInputPayload {
   // ... input fields (e.g., answer: string, direction: ushort)
@@ -182,16 +207,23 @@ root_type {GameName}HostPayload;
 ```
 
 **Multi-round / multi-phase games** — add a phase enum plus RoundPrep and/or RoundResult payloads
-(see `ShellShuffle/ShellShufflePhase` or `TeambasedPong` for reference):
+(see `ShellShuffle/ShellShufflePhase` or `TeambasedPong` for reference). **Don't add a round
+number field**: the backend's `RoundMiniGame` fills the wrapper's `round`/`max_rounds` on every
+frame, and the frontend reads `data.round()`/`data.maxRounds()` (see `launchParty/HostView.vue`).
+The `round`/`current_round` fields in older schemas predate the wrapper fields.
 ```fbs
 table {GameName}RoundPrepPayload {
-  current_round: ushort;
   time_left: int;
   // ... round setup data
 }
 
 root_type {GameName}RoundPrepPayload;
 ```
+
+**Round result vs final result** — a round game shows a round result after *every* round (the last
+one included), then the final result. Give them separate tables (`{GameName}RoundResultPayload`,
+`{GameName}ResultPayload`) unless one shape fits both (`LaunchPartyResultPayload` is reused with
+per-round times vs summed totals).
 
 ### Step 4 — Post-Creation Reminder
 
