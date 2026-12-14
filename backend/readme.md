@@ -63,9 +63,8 @@ cmake .. -G "Visual Studio 17 2022" -DCMAKE_TOOLCHAIN_FILE="conan_toolchain.cmak
 
 
 ## Run backend
-After you generated your cmake directory run the following commands from `backend/`
-(the server finds its minigames through the relative path `src/minigames`), replacing `build`
-with the name of the directory where you generated your cmake files.
+After you generated your cmake directory run the following commands from `backend/`, replacing
+`build` with the name of the directory where you generated your cmake files.
 - Linux & MacOS:
 ```sh
 cmake --build build/.

@@ -1,41 +1,8 @@
 #include "party_settings.h"
 
-std::vector<std::string> getMiniGameNames(bool local_env = false) {
-    std::string path = "src/minigames";
-    std::vector<std::string> directories;
+#include <algorithm>
 
-    // Check if the provided path exists and is a directory
-    if (std::filesystem::exists(path) && std::filesystem::is_directory(path)) {
-        for (const auto& entry : std::filesystem::directory_iterator(path)) {
-            if (std::filesystem::is_directory(entry.status())) {
-                bool contains_disabled = false;
-                  
-                  // Check if the directory contains a file named "disabled"
-                  for (const auto& file : std::filesystem::directory_iterator(entry.path())) {
-                      if (file.path().filename() == "disabled") {
-                          contains_disabled = true;
-                          break;
-                      }
-                  }
-
-                  // If "disabled" file is not found, add directory to the list
-                  // Or if the environment is local
-                  if (local_env || !contains_disabled) {
-                      directories.push_back(entry.path().filename().string());
-                  }
-            }
-        }
-    } else {
-        std::cout << "The path does not exist or is not a directory." << std::endl;
-    }
-
-    return directories;
-}
-
-MiniGameSettings::MiniGameSettings(std::string name) {
-    this->name = name;
-    this->enabled = true;
-}
+#include "../minigames/minigame_registry.h"
 
 PartySettings::PartySettings(bool local_env) {
     this->current_round = 0;
@@ -43,18 +10,18 @@ PartySettings::PartySettings(bool local_env) {
     this->local_env = local_env;
 
     // fill playable minigames
-    std::vector<std::string> minigame_names = getMiniGameNames(local_env);
-    for (const auto& name : minigame_names) {
-        this->minigames.push_back(new MiniGameSettings(name));
+    for (const MiniGameRegistration& registration : minigame_registry()) {
+        if (registration.local_only && !local_env) continue;
+        this->minigames.push_back({&registration});
     }
 
-    this->number_of_rounds = minigame_names.size();
+    this->number_of_rounds = minigames.size();
 }
 
-void PartySettings::ToggleMiniGame(std::string name, bool enabled) {
-    for (auto &minigame : this->minigames) {
-        if (minigame->name == name) {
-            minigame->enabled = enabled;
+void PartySettings::ToggleMiniGame(const std::string& name, bool enabled) {
+    for (MiniGameSettings& minigame : this->minigames) {
+        if (name == minigame.registration->key) {
+            minigame.enabled = enabled;
             return;
         }
     }
@@ -64,11 +31,6 @@ void PartySettings::SetNumberOfRounds(int rounds) {
     number_of_rounds = rounds;
 }
 
-bool PartySettings::IsMiniGameEnabled(std::string name) {
-    for (auto &minigame : this->minigames) {
-        if (minigame->name == name) {
-            return minigame->enabled;
-        }
-    }
-    return false;
+bool PartySettings::AnyMiniGameEnabled() const {
+    return std::any_of(minigames.begin(), minigames.end(), [](const MiniGameSettings& minigame) { return minigame.enabled; });
 }

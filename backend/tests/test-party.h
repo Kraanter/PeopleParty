@@ -6,14 +6,14 @@
 #include <vector>
 
 #include "../src/game.h"
+#include "../src/minigames/minigame_registry.h"
 #include "../src/party.h"
 #include "../src/util/flatbuffer/flatbuffer_message_builder.h"
 #include "../src/util/game_loop.h"
 #include "../src/util/globals.h"
 
 // A party with socket-less clients (their sends are no-ops), run on virtual time: step() drives
-// GameLoop::run_due, and input sent between steps happens at the same virtual time. Run Tests from
-// backend/: PartySettings lists src/minigames relative to the working directory.
+// GameLoop::run_due, and input sent between steps happens at the same virtual time.
 class TestParty {
 public:
     // A host plus `player_count` players; only `only_game` is enabled, for `rounds` rounds
@@ -23,8 +23,8 @@ public:
 
         party = party_repository.CreateParty(true);
         party_id = party->party_id;
-        for (MiniGameSettings* setting : party->settings->minigames) {
-            setting->enabled = setting->name == only_game;
+        for (MiniGameSettings& setting : party->settings->minigames) {
+            setting.enabled = only_game == setting.registration->key;
         }
         party->settings->SetNumberOfRounds(rounds);
 

@@ -68,9 +68,6 @@ public:
     virtual std::string get_camel_case_name() = 0;
     virtual std::string get_description() = 0;
 
-    int min_players = 1;
-    int max_players = -1; // -1 = no limit
-
 protected:
     // Per-game config, set in the constructor
     int introduction_duration = 7 SECONDS;

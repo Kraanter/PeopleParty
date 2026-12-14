@@ -9,8 +9,6 @@
 
 RPSBracket_MiniGame::RPSBracket_MiniGame(Game *game) : MiniGame(game, 500 MILLISECONDS) {
     result_duration = 5 SECONDS;
-    min_players = 2;
-    max_players = 64;
 }
 
 void RPSBracket_MiniGame::on_start() {

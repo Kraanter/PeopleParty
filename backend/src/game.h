@@ -12,17 +12,7 @@
 #include "leaderboard/leaderboard.h"
 #include "party.h"
 #include "util/game_loop.h"
-#include "minigames/crazy_counting/crazycounting_mini_game.h"
-#include "minigames/memory_mixer/memorymixer_mini_game.h"
-#include "minigames/business_bailout/business_bailout_minigame.h"
-#include "minigames/rps_bracket/rps_bracket_minigame.h"
-#include "minigames/launch_party/launch_party_mini_game.h"
-#include "minigames/right_on_time/right_on_time_mini_game.h"
-#include "minigames/highway_hustle/highway_hustle_mini_game.h"
-#include "minigames/marble_mania/marble_mania_mini_game.h"
-#include "minigames/unscrambled/unscrambled_mini_game.h"
-#include "minigames/teambased_pong/teambased_pong_minigame.h"
-#include "minigames/shell_shuffle/shell_shuffle_mini_game.h"
+#include "util/client_order.h"
 #include <queue>
 #include <map>
 #include <algorithm>
@@ -36,6 +26,7 @@ class GameState;
 class Client;
 class ScenarioDirector;
 struct Scenario;
+struct MiniGameRegistration;
 
 // The most fixed ticks one wake may run for a state that fell behind; the rest of the backlog is
 // dropped, like GameLoop's catch-up cap for timers
@@ -81,9 +72,11 @@ public:
     const std::vector<Client *> get_clients();
     void update_leaderboard(std::vector<std::pair<Client *, int>> minigame_result); // first is client, second is placement
 private:
+    // Queues every enabled minigame, shuffled. Nothing is constructed yet.
     void add_minigames();
-    // The state after PartyPrep or a Leaderboard: the next minigame, a Leaderboard when every
-    // queued minigame was skipped, or a fresh PartyPrep once the last round was played
+    // The state after PartyPrep or a Leaderboard: the next minigame (constructed now, after its
+    // player-count check), a Leaderboard when every queued minigame was skipped, or a fresh
+    // PartyPrep once the last round was played
     GameState* next_state();
     void apply_pending_transition();
     void on_wake();
@@ -96,8 +89,9 @@ private:
     GameState *current_gamestate = nullptr;
     // The next state, decided by state_finished and installed at the next safe point
     GameState *pending_state = nullptr;
-    std::queue<MiniGame *> miniGames;
-    std::string last_minigame;
+    // Registry entries (static, never dangling): a minigame is built only when it's played
+    std::queue<const MiniGameRegistration*> miniGames;
+    std::string last_minigame;  // registry key of the last minigame played
 
     ScenarioDirector *director = nullptr;
 

@@ -40,8 +40,11 @@ Client (Vue) → WebSocket → nginx (/confetti/) → Backend (C++) → Party �
 
 `Game` (`backend/src/game.h/cpp`) orchestrates three `GameState` subclasses:
 1. **PartyPrep** — lobby, round/game selection
-2. **MiniGame** — the active minigame (queued, drawn from `Game::add_minigames()` — shuffled,
-   then reversed if the first game would repeat the last one played)
+2. **MiniGame** — the active minigame. `Game::add_minigames()` queues the enabled entries of the
+   minigame registry (`minigames/minigame_registry.cpp`), shuffled, then reversed if the first
+   game would repeat the last one played. `next_state()` constructs a game only when it's played,
+   after checking the entry's player bounds (`MiniGameRegistration::fits`); a game that doesn't fit
+   is dropped unbuilt. Start with no minigame enabled is ignored (the lobby stays)
 3. **Leaderboard** — score display between games
 
 `GameState` (`backend/src/game_state.h`) declares the shared contract: `process_input(Message*,
@@ -352,10 +355,9 @@ cd backend
 conan install . --output-folder=build --build=missing --settings=build_type=Debug
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$PWD/build/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
-./build/PeopleParty-Backend   # run from backend/: the minigame list is scanned from ./src/minigames
+./build/PeopleParty-Backend
 ./build/Tests                 # doctest suite (or: ctest --test-dir build)
 ```
-Started from any other directory the server finds no minigames, and starting a game then crashes it.
 
 **Watching a scenario live** (dev only; see Testing for what a scenario is): start the backend with
 `PP_SCENARIO=<name>` (e.g. `PP_SCENARIO=launch_party_basic ./build/PeopleParty-Backend` from
@@ -448,7 +450,8 @@ proxy.
   `GameLoop::run_due(now)` with a chosen time (`tests/game-loop-test.cpp`). `tests/test-party.h`
   wraps that: a host-plus-bots party with one minigame enabled, stepped on virtual time
   (`GameLoop::set_test_now`, so input sent between steps happens at that time too) — see
-  `tests/game-flow-test.cpp`. `tests/minigame-idle-test.cpp` plays every minigame start to finish
+  `tests/game-flow-test.cpp`. `tests/minigame-registry-test.cpp` covers the registry, the settings
+  it builds and the queue. `tests/minigame-idle-test.cpp` plays every minigame start to finish
   with idle players (a new minigame must end on its own, or that test needs scripted input), and
   `tests/minigame-stage-test.cpp` pins the MiniGame stage machine, `tests/round-minigame-test.cpp`
   the `RoundMiniGame` round loop. `tests/player-removed-test.cpp`
@@ -477,6 +480,7 @@ proxy.
   its table entry, run `PP_SCENARIO_PRINT=1 ./build/Tests -tc=Scenarios -sc=<name>` for the actual
   placements and an input trace, check they are what the script intends, and paste them in. Watch
   it live with `PP_SCENARIO` (Development Workflows above). A new minigame gets a scenario too
+  (`scenario-test` fails for a registry entry without one)
 
 ---
 
@@ -494,8 +498,9 @@ proxy.
 `backend/src/util/typedefs.h` · `Client*` map order `backend/src/util/client_order.h` ·
 scenarios `backend/src/dev/` (director `scenario_director.h/cpp`, types `scenario.h`, one file per
 game in `scenarios/`) · per-socket data `backend/src/util/socketdata.h` · reconnect
-grace/close codes/heartbeat `backend/src/util/connection.h` · minigame
-settings/enable keys `backend/src/partyprep/party_settings.cpp` · generated header
+grace/close codes/heartbeat `backend/src/util/connection.h` · minigame registry (keys, player
+bounds, `local_only`, constructors) `backend/src/minigames/minigame_registry.h/cpp` · minigame
+settings/enable flags `backend/src/partyprep/party_settings.cpp` · generated header
 `backend/src/flatbuffer/messageClass_generated.h`
 
 **Frontend**: root `frontend/src/App.vue` · bootstrap `frontend/src/main.ts` · WS store
@@ -507,8 +512,8 @@ FlatBuffer barrel `frontend/src/flatbuffers/messageClass.ts` · message and mini
 minigame view contract `frontend/src/components/MinigameView.ts` · theme colors
 `frontend/src/stores/colorStore.ts` · global CSS `frontend/src/assets/main.css` · mobile detection
 `frontend/src/util/detectmobilebrowser.ts` · resumable session `frontend/src/util/session.ts` ·
-connection overlay/snackbars `frontend/src/components/ConnectionStatus.vue` · player-count bounds
-`frontend/src/components/partyManagment/minigamePlayerBounds.ts`
+connection overlay/snackbars `frontend/src/components/ConnectionStatus.vue` · minigame settings and
+player-count warnings `frontend/src/components/partyManagment/PartySettings.vue`
 
 **Schemas**: builder `schemes/builder.sh` · protocol payloads `schemes/payloadtypes/` · minigame
 payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
@@ -523,16 +528,18 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
 ## Common Gotchas
 
 - Always rebuild schemas after `.fbs` changes — stale generated code produces cryptic errors
-- New minigames must be pushed into `Game::add_minigames()` in `game.cpp` — creating the class
-  isn't enough to make it appear in the queue. The `IsMiniGameEnabled("...")` key there is the
-  **snake_case backend folder name** (`"shell_shuffle"`), not the camelCase name: the host's
-  settings toggles are built by listing `backend/src/minigames/` at runtime, and an unknown key
-  returns false, so a wrong key silently never queues the game
-- A file named `disabled` inside a `backend/src/minigames/{game}/` folder hides that game from the
-  settings everywhere except localhost (`party_settings.cpp`)
-- A game whose player limits differ from the default (min 1, max unlimited) needs a matching entry
-  in `frontend/src/components/partyManagment/minigamePlayerBounds.ts`, keyed by the snake_case
-  folder name — it must mirror the backend's `min_players`/`max_players`
+- A new minigame needs one entry (one line, alphabetical) in
+  `backend/src/minigames/minigame_registry.cpp` — creating the class isn't enough to make it
+  appear in the settings or the queue. That file is the only one that includes minigame headers.
+  The entry's `key` is the **snake_case backend folder name** (`"shell_shuffle"`), not the
+  camelCase name: it's the settings key the host toggles. `npm run check:minigames` checks every
+  folder has exactly one entry and that its `make<Class>` is a class from that folder
+- Player limits live only in the registry entry (`.min_players`, `.max_players`, defaults 1 and -1
+  = no limit), never in the constructor. The host's settings receive them in `FBMiniGameSetting`
+  (`min_players`/`max_players`), so the frontend needs no copy
+- `.local_only = true` in a registry entry hides that game from the settings everywhere except
+  localhost (a host whose `Host` header contains "localhost"). The old `disabled` marker file is
+  gone, and the check script rejects one
 - `get_camel_case_name()` (backend) must exactly match the frontend component directory name and
   `camelCase(folder name)` — mismatches silently fail to route. Build payloads with
   `builder.CreateString(get_camel_case_name())`, never a hardcoded copy of the string.

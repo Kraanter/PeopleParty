@@ -5,8 +5,6 @@
 
 // ~30 fps physics and updates
 TeambasedPong_MiniGame::TeambasedPong_MiniGame(Game* game) : RoundMiniGame(game, 33 MILLISECONDS) {
-    min_players = 2;
-    max_players = -1; // No limit
     result_duration = 6 SECONDS;
 
     // Rounds until at most one player is left. The sub-phases use the countdown; the match ends

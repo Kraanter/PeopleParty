@@ -21,8 +21,10 @@ description: "Implement the C++ backend for a new PeopleParty minigame. Use when
 > `minigames/right_on_time` / `minigames/launch_party` (fixed rounds), `minigames/shell_shuffle` /
 > `minigames/memory_mixer` / `minigames/teambased_pong` (elimination). The phase-enum `update()`
 > pattern and the reference-game notes below predate this and describe the old code (Phase 5
-> rewrites them). The rest of this skill (file layout,
-> schemas, wiring into `Game::add_minigames()`, naming, payloads) still applies.
+> rewrites them). **Registering a game** (Phase 4) is one line in
+> `backend/src/minigames/minigame_registry.cpp`, which also holds its player limits (see Step 10);
+> `game.h`/`game.cpp` and the constructor no longer mention minigames or `min_players`. The rest of
+> this skill (file layout, schemas, naming, payloads) still applies.
 
 Implement the full C++ backend for a new PeopleParty minigame — lifecycle management, game
 states, physics, timers, FlatBuffer serialization, and wiring into the game loop.
@@ -70,8 +72,7 @@ Read these two together and note the split carefully — it's easy to misattribu
 - `introduction_update(int dt)` is **not part of either base class** — it's a convention every
   existing minigame reinvents as a private helper called from its own introduction timer. Feel
   free to name it something else, but following the convention keeps the codebase consistent.
-- Defaults from `MiniGame`: `min_players = 1`, `max_players = -1` (no limit),
-  `introduction_time = 7 SECONDS`, plus a protected `ThreadTimer timer` member you can reuse instead
+- Defaults from `MiniGame`: `introduction_time = 7 SECONDS`, plus a protected `ThreadTimer timer` member you can reuse instead
   of declaring your own if one timer is enough.
 
 **Required reading — reference games** (read ALL files in each directory):
@@ -105,8 +106,10 @@ Read these two together and note the split carefully — it's easy to misattribu
   100ms updates (class is `BusinessBailout_Minigame`, note the lowercase `g`)
 
 **Required reading — infrastructure**:
+- `backend/src/minigames/minigame_registry.h/.cpp` — the one list of minigames (key, player limits,
+  `local_only`, constructor)
 - `backend/src/game.h` and `game.cpp` — `Game::add_minigames()` queue, `update_leaderboard()`,
-  `nextGameState()`, `handle_new_minigame()`
+  `next_state()`
 - `backend/src/party.h` — `send_gamestate()`, `send_message()` signatures and filter lambda
   patterns
 - `backend/src/util/thread_timer.h` — `setInterval()`, `setTimeout()`, `clear()`, `pause()`,
@@ -225,11 +228,10 @@ private:
 ```cpp
 {GameName}_MiniGame::{GameName}_MiniGame(Game* game) : MiniGame(game)
 {
-    min_players = 2;
-    max_players = -1;  // -1 = no limit
     delta_time = 50;   // or: floor(1000 / target_fps)
 }
 ```
+Player limits are not set here: they go in the game's registry entry (Step 10).
 
 #### Destructor — CRITICAL: clear ALL timers, delete ALL heap allocations
 ```cpp
@@ -525,35 +527,33 @@ and no locks are needed.
   (`assert_loop_thread()` catches the first)
 - Never end a party from a timer callback (asserted); a minigame finishes with `finished()`
 
-### Step 10 — Wire Into Game Loop
+### Step 10 — Register the Minigame
 
-After implementing the minigame, wire it:
-
-**1. Add include in `game.h`:**
+After implementing the minigame, add one line to the table in
+`backend/src/minigames/minigame_registry.cpp`, in alphabetical order, and include the game's header
+at the top of that file (the only file that includes minigame headers):
 ```cpp
-#include "minigames/{game_name}/{game_name}_mini_game.h"
+#include "{game_name}/{game_name}_mini_game.h"
+...
+        {.key = "{game_name}", .create = make<{GameName}_MiniGame>},
+        // with player limits other than the defaults (min 1, max -1 = no limit):
+        {.key = "{game_name}", .min_players = 2, .max_players = 12, .create = make<{GameName}_MiniGame>},
+        // an unfinished game, listed only for a host on localhost:
+        {.key = "{game_name}", .local_only = true, .create = make<{GameName}_MiniGame>},
 ```
 
-**2. Add to `Game::add_minigames()` in `game.cpp`:**
-```cpp
-if (party->settings->IsMiniGameEnabled("{game_name}"))
-{
-    temp_minigames.push_back(new {GameName}_MiniGame(this));
-}
-```
+The `key` is the **snake_case folder name** (`"{game_name}"`, e.g. `"shell_shuffle"`), **not** the
+camelCase name: it's the settings key the host toggles. The game is constructed only when it's
+played, after its player limits are checked, so a skipped game is never built. The limits reach the
+host's settings screen through `FBMiniGameSetting`; the frontend keeps no copy.
+`get_camel_case_name()` is a separate coupling: it must equal `camelCase({game_name})` and the
+frontend component folder name. Build every payload's minigame string with
+`builder.CreateString(get_camel_case_name())`, never a hardcoded copy.
 
-The `IsMiniGameEnabled` key is the **snake_case folder name** (`"{game_name}"`, e.g.
-`"shell_shuffle"`), **not** the camelCase name: `party_settings.cpp` builds the host's settings
-toggles by listing `backend/src/minigames/` at runtime, and an unknown key returns false — so a
-camelCase key compiles fine but the game silently never queues. `get_camel_case_name()` is a
-separate coupling: it must equal `camelCase({game_name})` and the frontend component folder name.
-Build every payload's minigame string with `builder.CreateString(get_camel_case_name())`, never a
-hardcoded copy.
-
-Run `npm run check:minigames` at the repo root (also runs in CI) — it verifies the camel name,
-frontend folder + both views, the `game.cpp` key and the `game.h` include for every minigame
-folder. If the game's player limits aren't the default (min 1, max unlimited), also add a matching
-entry to `frontend/src/components/partyManagment/minigamePlayerBounds.ts`, keyed by `{game_name}`.
+Run `npm run check:minigames` at the repo root (also runs in CI): it verifies the camel name, the
+frontend folder and both views, and that every minigame folder has exactly one registry entry whose
+`make<Class>` is a class from that folder. A new minigame also needs a scenario in
+`backend/src/dev/scenarios/` (`scenario-test` fails without one).
 
 ### Step 11 — Verify
 
@@ -586,7 +586,8 @@ After implementation:
 ## Common Pitfalls
 
 - **Forgetting to clear timers in destructor** — causes crashes from dangling `this` captures
-- **Forgetting to wire in `game.h` / `game.cpp`** — game compiles but never appears in the queue
+- **Forgetting the registry entry** — the game compiles but never appears in the settings or the
+  queue (`npm run check:minigames` catches it)
 - **Forgetting `update()`/`clients_changed()`** — they're inherited from `GameState`, not declared
   in `minigame.h`, so it's easy to overlook them when copying the "MiniGame virtuals" list
 - **Wrong `GameStateType_` enum values** — always read `messageClass_generated.h` after schema
@@ -599,5 +600,5 @@ After implementation:
   `client->party->host == client`
 - **`get_camel_case_name()` mismatch** — must equal `camelCase({game_name})` and exactly match the
   frontend folder name (`npm run check:minigames` catches it)
-- **camelCase `IsMiniGameEnabled` key** — the key is the snake_case folder name; a camelCase key
-  silently never queues the game
+- **camelCase registry key** — the `key` is the snake_case folder name (the check script catches
+  a key with no matching folder)

@@ -8,8 +8,6 @@ HighwayHustle_MiniGame::HighwayHustle_MiniGame(Game *game) : MiniGame(game, 33 M
     map = new HighwayHustle_Map(750, 480);
 
     result_duration = 5 SECONDS;
-    min_players = 2;
-    max_players = 12;
 }
 
 HighwayHustle_MiniGame::~HighwayHustle_MiniGame() {

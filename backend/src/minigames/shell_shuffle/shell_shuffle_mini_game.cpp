@@ -8,8 +8,6 @@
 
 ShellShuffle_MiniGame::ShellShuffle_MiniGame(Game* game) : RoundMiniGame(game, 50 MILLISECONDS)
 {
-    min_players = 1;
-    max_players = -1;
     result_duration = 6 SECONDS;
 
     // Rounds until at most one player is left. The sub-phases use the countdown; the guess phase

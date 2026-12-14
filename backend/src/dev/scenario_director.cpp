@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "../game.h"
+#include "../minigames/minigame_registry.h"
 #include "../party.h"
 #include "../partyprep/partyprep.h"
 #include "../util/globals.h"
@@ -57,13 +58,15 @@ ScenarioDirector::ScenarioDirector(Game* game, const Scenario& scenario) : game(
 void ScenarioDirector::pin_settings() {
     PartySettings* settings = game->party->settings;
     bool listed = false;
-    for (MiniGameSettings* setting : settings->minigames) {
-        setting->enabled = setting->name == scenario_.game;
-        listed = listed || setting->enabled;
+    for (MiniGameSettings& setting : settings->minigames) {
+        setting.enabled = scenario_.game == setting.registration->key;
+        listed = listed || setting.enabled;
     }
-    // A game hidden by its `disabled` marker outside localhost (unscrambled) is played anyway
+    // A local_only minigame (unscrambled) is played anyway, outside localhost too
     if (!listed) {
-        settings->minigames.push_back(new MiniGameSettings(scenario_.game));
+        if (const MiniGameRegistration* registration = find_minigame(scenario_.game)) {
+            settings->minigames.push_back({registration});
+        }
     }
     settings->SetNumberOfRounds(1);
 }
@@ -71,6 +74,9 @@ void ScenarioDirector::pin_settings() {
 void ScenarioDirector::on_queue_fill() {
     // The host may have changed the settings in the lobby
     pin_settings();
+}
+
+void ScenarioDirector::before_minigame() {
     // Minigames draw randomness in their constructors, which run right after this
     pp::seed(scenario_.seed);
 

@@ -3,6 +3,7 @@
 //
 
 #include "game.h"
+#include "minigames/minigame_registry.h"
 #include "util/flatbuffer/flatbuffer_message_builder.h"
 #include "util/game_loop.h"
 #include "util/random.h"
@@ -20,35 +21,26 @@ void Game::start() {
 }
 
 void Game::add_minigames() {
-    // A scenario pins the settings and reseeds right before the constructors draw
+    // A scenario pins the settings to its game first
     if (director != nullptr) director->on_queue_fill();
 
-    std::vector<MiniGame *> temp_minigames;
-
-    if (party->settings->IsMiniGameEnabled("crazy_counting")) { temp_minigames.push_back(new CrazyCounting_MiniGame(this)); }
-    if (party->settings->IsMiniGameEnabled("memory_mixer")) { temp_minigames.push_back(new MemoryMixer_MiniGame(this)); }
-    if (party->settings->IsMiniGameEnabled("business_bailout")) { temp_minigames.push_back(new BusinessBailout_Minigame(this)); }
-    if (party->settings->IsMiniGameEnabled("rps_bracket")) { temp_minigames.push_back(new RPSBracket_MiniGame(this)); }
-    if (party->settings->IsMiniGameEnabled("launch_party")) { temp_minigames.push_back(new LaunchParty_Minigame(this)); }
-    if (party->settings->IsMiniGameEnabled("right_on_time")) { temp_minigames.push_back(new RightOnTime_Minigame(this)); }
-    if (party->settings->IsMiniGameEnabled("highway_hustle")) { temp_minigames.push_back(new HighwayHustle_MiniGame(this)); }
-    if (party->settings->IsMiniGameEnabled("marble_mania")) { temp_minigames.push_back(new MarbleMania_MiniGame(this)); }
-    if (party->settings->IsMiniGameEnabled("unscrambled")) { temp_minigames.push_back(new Unscrambled_MiniGame(this)); }
-    if (party->settings->IsMiniGameEnabled("teambased_pong")) { temp_minigames.push_back(new TeambasedPong_MiniGame(this)); }
-    if (party->settings->IsMiniGameEnabled("shell_shuffle")) { temp_minigames.push_back(new ShellShuffle_MiniGame(this)); }
-    // add a rule in frontend/src/components/partyManagment/minigamePlayerBounds.ts
-    // ONLY IF minigame min/max is different than 1/-1 players (-1 = no limit)
-
-    pp::shuffle(temp_minigames.begin(), temp_minigames.end());
-
-    if (last_minigame == temp_minigames.front()->get_camel_case_name())
-    {
-        std::reverse(temp_minigames.begin(), temp_minigames.end());
+    // Every enabled minigame, by registry entry: each is constructed only when it's played
+    std::vector<const MiniGameRegistration*> queued;
+    for (const MiniGameSettings& setting : party->settings->minigames) {
+        if (setting.enabled) queued.push_back(setting.registration);
     }
 
-    for (auto minigame : temp_minigames)
+    pp::shuffle(queued.begin(), queued.end());
+
+    // Never the same minigame twice in a row across a refill
+    if (!queued.empty() && last_minigame == queued.front()->key)
     {
-        miniGames.push(minigame);
+        std::reverse(queued.begin(), queued.end());
+    }
+
+    for (const MiniGameRegistration* registration : queued)
+    {
+        miniGames.push(registration);
     }
 }
 
@@ -57,10 +49,6 @@ Game::~Game() {
     ticker = 0;
     delete current_gamestate;
     delete pending_state;
-    while (!miniGames.empty()) {
-        delete miniGames.front();
-        miniGames.pop();
-    }
     current_gamestate = nullptr;
     pending_state = nullptr;
     delete director;
@@ -300,11 +288,7 @@ GameState* Game::next_state() {
         party->settings->game_finished = false;
         party->settings->current_round = 0;
 
-        while (miniGames.size() > 0)
-        {
-            delete miniGames.front();
-            miniGames.pop();
-        }
+        miniGames = {};
 
         // clear leaderboards
         leaderboard.clear();
@@ -313,50 +297,38 @@ GameState* Game::next_state() {
         return new PartyPrep(this);
     }
 
-    if (miniGames.size() < 1)
+    if (miniGames.empty())
     {
         add_minigames();
     }
 
-    // check if the minigame meets the min/max players requirements
-    while (true)
-    {
-        // check the first minigame in the queue
-        MiniGame* mg = miniGames.front();
-
-        // get player count (exclude host and spectators)
-        auto clients = get_clients();
-        int player_count = 0;
-        for (auto client : clients) {
-            if (!client->isHost) {
-                player_count++;
-            }
-        }
-
-        if ((mg->min_players != -1 && player_count < mg->min_players) || (mg->max_players != -1 && player_count > mg->max_players))
-        {
-            // does not meet requirements, remove from queue and delete. A skipped minigame doesn't
-            // count as a round: current_round only goes up for a minigame that is played.
-            miniGames.pop();
-            delete mg;
-
-            // if no more minigames, go to leaderboard
-            if (miniGames.size() < 1)
-            {
-                party->settings->game_finished = true;
-                return new Leaderboard(this);
-            }
-        }
-        else
-        {
-            // meets requirements, break the loop and start the minigame
-            break;
+    // get player count (exclude host and spectators)
+    int player_count = 0;
+    for (auto client : get_clients()) {
+        if (!client->isHost) {
+            player_count++;
         }
     }
 
-    MiniGame* minigame = miniGames.front();
+    // A minigame that doesn't fit the player count is dropped without being constructed. It isn't
+    // a round: current_round only goes up for a minigame that is played.
+    while (!miniGames.empty() && !miniGames.front()->fits(player_count))
+    {
+        miniGames.pop();
+    }
+
+    // Nothing left to play (every queued minigame was skipped, or none is enabled): the podium
+    if (miniGames.empty())
+    {
+        party->settings->game_finished = true;
+        return new Leaderboard(this);
+    }
+
+    const MiniGameRegistration* next = miniGames.front();
     miniGames.pop();
-    last_minigame = minigame->get_camel_case_name();
+    last_minigame = next->key;
     party->settings->current_round++;
-    return minigame;
+    // A scenario reseeds here: the constructor draws the minigame's randomness
+    if (director != nullptr) director->before_minigame();
+    return next->create(this);
 }

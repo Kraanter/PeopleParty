@@ -86,6 +86,8 @@ export type PartyPrepSettings = {
   minigames: {
     name: string
     enabled: boolean
+    min_players: number // non-host players, from the backend's minigame registry
+    max_players: number // -1 = no limit
     image: string // client side only
   }[]
 }
@@ -439,11 +441,14 @@ export const useWebSocketStore = defineStore('websocket', () => {
 
             const minigames: PartyPrepSettings['minigames'] = []
             for (let i = 0; i < payload.minigamesLength(); i++) {
-              // get imageurl from minigame name
+              const setting = payload.minigames(i)
+              if (!setting) continue
 
               minigames.push({
-                name: decodeURI(payload.minigames(i)?.name() ?? ''),
-                enabled: payload.minigames(i)?.enabled() ?? false,
+                name: decodeURI(setting.name() || ''),
+                enabled: setting.enabled(),
+                min_players: setting.minPlayers(),
+                max_players: setting.maxPlayers(),
                 image: ''
               })
             }
@@ -459,6 +464,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
                 const found = minigames.find((m) => m.name === minigame.name)
                 if (found) {
                   minigame.enabled = found.enabled
+                  minigame.min_players = found.min_players
+                  minigame.max_players = found.max_players
                 }
               })
             }

@@ -5,8 +5,7 @@
 //
 //   npm run chaos -- --game launch_party [--players 4] [--loops 1] [--host-leave last]
 //
-// Start the backend from backend/ (it scans src/minigames relative to the working directory),
-// and connect through `localhost` so local-only games (unscrambled) are offered too.
+// Connect through `localhost` so local-only games (unscrambled) are offered too.
 import { parseArgs } from 'node:util'
 import type { Message } from '../../frontend/src/flatbuffers/messageClass.js'
 import { BotBrain, createRng, type Rng } from './bots.mjs'
@@ -206,8 +205,8 @@ async function createParty(): Promise<Party> {
   if (!party.games.includes(options.game)) {
     const offered = party.games.length ? party.games.join(', ') : 'none'
     fail(
-      `minigame "${options.game}" is not offered (offered: ${offered}). Run the backend from ` +
-        `backend/, and connect through localhost for local-only games`
+      `minigame "${options.game}" is not offered (offered: ${offered}). Connect through ` +
+        `localhost for local-only games`
     )
   }
 

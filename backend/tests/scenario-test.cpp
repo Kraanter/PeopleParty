@@ -115,6 +115,21 @@ TEST_CASE("Scenarios") {
     }
 }
 
+// CLAUDE.md: "a new minigame gets a scenario too". A scenario for an unregistered game would play
+// nothing (Start is ignored when no minigame is enabled).
+TEST_CASE("Every registered minigame has a scenario, and every scenario a registered minigame") {
+    std::set<std::string> scenario_games;
+    for (const Scenario& scenario : all_scenarios()) {
+        CHECK_MESSAGE(find_minigame(scenario.game) != nullptr,
+                      "scenario " << scenario.name << " plays unregistered minigame " << scenario.game);
+        scenario_games.insert(scenario.game);
+    }
+    for (const MiniGameRegistration& registration : minigame_registry()) {
+        CHECK_MESSAGE(scenario_games.count(registration.key) == 1,
+                      "minigame " << registration.key << " has no scenario in src/dev/scenarios/");
+    }
+}
+
 // A scenario whose script holds for every seed (Scenario::any_seed) keeps its placements under other
 // seeds too. Its inputs read the answers from the running game, so this checks the game logic, not
 // one lucky draw (Phase 3's round conversions must keep the order of the random draws only for the

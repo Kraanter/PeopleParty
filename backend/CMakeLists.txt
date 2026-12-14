@@ -54,8 +54,7 @@ add_executable(PeopleParty-Backend ${backend_source_dir}/main.cpp)
 target_link_libraries(PeopleParty-Backend PRIVATE PeopleParty-Core)
 
 ### Tests ###
-# Doctest binary: tests/*.cpp plus the core. Run it from backend/ (ctest does) so paths
-# relative to the working directory, like the src/minigames scan, resolve.
+# Doctest binary: tests/*.cpp plus the core. It reads no files, so it runs from any directory.
 file(GLOB test_sources ${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp)
 
 add_executable(Tests ${test_sources})

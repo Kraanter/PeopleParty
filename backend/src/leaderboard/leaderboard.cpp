@@ -1,6 +1,10 @@
 #include "leaderboard.h"
+
+#include <cmath>
+
 #include "../game.h"
 #include "../util/flatbuffer/flatbuffer_message_builder.h"
+
 Leaderboard::Leaderboard(Game *game) : GameState(game, 1 SECONDS) {
 }
 
