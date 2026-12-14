@@ -14,7 +14,14 @@ description: "Implement the C++ backend for a new PeopleParty minigame. Use when
 > Send with `send<T>(filter, builder, payload)`, rank with `rank_by` (`util/ranking.h`), draw random
 > numbers with `pp::` (`util/random.h`) and read time with `game->clock_ms()`. `CLAUDE.md`
 > ("Game state machine") has the contract; `minigames/business_bailout` and
-> `minigames/crazy_counting` are short migrated examples. The rest of this skill (file layout,
+> `minigames/crazy_counting` are short migrated examples. **A game played in rounds** (Phase 3)
+> derives from `RoundMiniGame<Player>` (`minigames/round_minigame.h`) instead: it implements the
+> round hooks (`on_round_start`, `on_round_tick`, `process_round_input`, `on_round_end`,
+> `send_round_result`, `ranks_before`) and the template runs the round loop; see `CLAUDE.md` and
+> `minigames/right_on_time` / `minigames/launch_party` (fixed rounds), `minigames/shell_shuffle` /
+> `minigames/memory_mixer` / `minigames/teambased_pong` (elimination). The phase-enum `update()`
+> pattern and the reference-game notes below predate this and describe the old code (Phase 5
+> rewrites them). The rest of this skill (file layout,
 > schemas, wiring into `Game::add_minigames()`, naming, payloads) still applies.
 
 Implement the full C++ backend for a new PeopleParty minigame — lifecycle management, game

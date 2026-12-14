@@ -24,6 +24,7 @@ Scenario shell_shuffle_basic() {
     s.name = "shell_shuffle_basic";
     s.game = "shell_shuffle";
     s.seed = 2026;
+    s.any_seed = true;
     s.players = {"Ann", "Bob", "Cat", "Dan"};
     for (int round : {1, 2, 3}) {
         s.inputs.push_back({.player = 0, .round = round, .at = 8000, .build = shell_shuffle::guess(true)});

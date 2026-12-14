@@ -1,29 +1,23 @@
 #include "unscrambled_mini_game.h"
 #include "../../game.h"
 #include "../../util/random.h"
-#include "../../util/ranking.h"
 
-// 100 ms: the unscramble step `time % (2 SECONDS) == 0` needs `time` to land on every multiple of 2 s
-Unscrambled_MiniGame::Unscrambled_MiniGame(Game *game) : MiniGame(game, 100 MILLISECONDS) {
+Unscrambled_MiniGame::Unscrambled_MiniGame(Game *game) : RoundMiniGame(game, 100 MILLISECONDS) {
+    max_rounds = 4;
+    round_result_duration = 5 SECONDS;
     result_duration = 5 SECONDS;
 
     combinations = Word_Combinations::get_random_word_combinations(max_rounds);
 
-    // loop 0-max_rounds to set a random round_target for each round
+    // a random round_target for each round
     for (int i = 0; i < max_rounds; i++) {
         int target = pp::random_int(0, 4); // random number between 0 and 4
         round_target.push_back(target);
     }
 }
 
-Unscrambled_MiniGame::~Unscrambled_MiniGame() {
-    players.clear();
-    combinations.clear();
-    round_target.clear();
-}
-
 void Unscrambled_MiniGame::select_random_word() {
-    if (current_round - 1 >= combinations.size()) {
+    if (current_round - 1 >= (int)combinations.size()) {
         return; // out of bounds
     }
     // select the set with index of current_round - 1
@@ -72,230 +66,113 @@ void Unscrambled_MiniGame::unscramble_word_step() {
     }
 }
 
-void Unscrambled_MiniGame::on_start() {
-    time = round_time;
-    current_round = 1;
-    current_phase = 0;
+void Unscrambled_MiniGame::on_round_start(int round) {
+    elapsed = 0;
     countdown.start(round_time);
-
-    // add players to the game
-    for (auto client : game->party->get_clients()) {
-        if (!client->isHost) {
-            players[client].score = 0;
-            players[client].has_submitted = false;
-            players[client].guess = -1;
-            players[client].time_taken = 0;
-            players[client].temp_time_taken = 0;
-        }
-    }
-
     select_random_word();
+
+    for (auto &[id, player] : players) {
+        player.guess = -1;
+        player.round_time_taken = 0;
+    }
 }
 
-void Unscrambled_MiniGame::on_tick(int delta_time) {
-    time -= delta_time;
+void Unscrambled_MiniGame::on_round_tick(int dt) {
+    elapsed += dt;
+    // The round ends on this tick (the base checks the countdown next)
+    if (countdown.expired()) return;
 
-    // if time is up, go to next round/phase
-    if (time <= 0) {
-        if (current_phase == 0 && current_round <= max_rounds) {
-            // go to round result
-            current_phase = 1;
-            for (auto &player : players) {
-                if (!player.second.has_submitted) {
-                    // it has not submitted, time_taken is max
-                    player.second.time_taken += round_time;
-                    player.second.temp_time_taken = round_time;
-                }
-            }
-            countdown.start(5 SECONDS);
-            if (Client* host_client = host()) {
-                send_round_result_data(host_client->client_id);
-            }
-            for (auto &player : players) {
-                send_round_result_data(player.first->client_id);
-            }
-            // set timer for result display
-            time = 5 SECONDS;
-            return;
-        } else {
-            // go to next round
-            current_round++;
-            time = round_time;
-            current_phase = 0;
-            countdown.start(round_time);
-            select_random_word();
-
-            // reset player submission status
-            for (auto &player : players) {
-                player.second.has_submitted = false;
-                player.second.guess = -1;
-                player.second.temp_time_taken = 0;
-            }
-            return;
-        }
-    }
-
-    // if phase is 1, just return (to wait for timer to finish)
-    if (current_phase == 1) {
-        return;
-    }
-
-    // unscramble phase
     // every 2 seconds, unscramble one letter
-    if (time % (2 SECONDS) == 0) {
+    if (elapsed % (2 SECONDS) == 0) {
         unscramble_word_step();
     }
 
-    if (current_round == max_rounds + 1) {
-        end_game();
-        return;
-    }
-    else {
-        // send minigame data
-        if (Client* host_client = host()) {
-            send_host_payload_data(host_client->client_id);
-        }
-        for (auto &player : players) {
-            send_player_payload_data(player.first);
-        }
-    }
-
-    // if all players have submitted, go to next round/phase
-    bool all_submitted = true;
-    for (const auto &player : players) {
-        if (!player.second.has_submitted) {
-            all_submitted = false;
-            break;
-        }
-    }
-    if (all_submitted) {
-        time = 0;
+    send_host_payload_data();
+    for (auto &[id, player] : players) {
+        send_player_payload_data(player);
     }
 }
 
-void Unscrambled_MiniGame::process_input(const MiniGamePayloadType *payload, Client *from) {
-    switch(payload->gamestatetype()) {
-        case GameStateType_UnscrambledPlayerInput: {
-            auto input_payload = payload->gamestatepayload_as_UnscrambledPlayerInputPayload();
-            // Only players that were there at the start play: ignore anyone else
-            auto it = players.find(from);
-            // Only during a round: round_target has no entry for round max_rounds + 1, and late
-            // taps during the round result would score after the answer is shown
-            if (input_payload && it != players.end() && current_phase == 0 && current_round <= max_rounds) {
-                auto &player_data = it->second;
-                if (!player_data.has_submitted) { // only process if not allready submitted
-                    // check if the guess is correct
-                    if (input_payload->guess() == round_target[current_round - 1]) {
-                        // correct
-                        player_data.score += 1; // increase score by 1
-                    }
-                    player_data.has_submitted = true; // mark as submitted
-                    player_data.guess = input_payload->guess();
-                    player_data.temp_time_taken = round_time - time;
-                    player_data.time_taken += round_time - time;
-                }
-            }
-            break;
+void Unscrambled_MiniGame::process_round_input(const MiniGamePayloadType *payload, Client *from) {
+    if (payload->gamestatetype() != GameStateType_UnscrambledPlayerInput) return;
+    auto input_payload = payload->gamestatepayload_as_UnscrambledPlayerInputPayload();
+    // Only players that were there at the start play: ignore anyone else. One guess per round.
+    Unscrambled_Player* player = find_player(from);
+    if (input_payload == nullptr || player == nullptr || player->submitted) return;
+
+    if (input_payload->guess() == round_target[current_round - 1]) {
+        player->score += 1;
+    }
+    player->guess = input_payload->guess();
+    player->round_time_taken = elapsed;
+    player->time_taken += elapsed;
+    submit(*player);
+}
+
+void Unscrambled_MiniGame::on_round_end(int round) {
+    for (auto &[id, player] : players) {
+        if (!player.submitted) {
+            // no guess: the whole round counts
+            player.time_taken += round_time;
+            player.round_time_taken = round_time;
         }
     }
 }
 
-void Unscrambled_MiniGame::send_host_payload_data(int client_id) {
+void Unscrambled_MiniGame::send_host_payload_data() {
+    flatbuffers::FlatBufferBuilder builder;
+    auto payload = CreateUnscrambledHostPayload(builder, countdown.remaining(), current_round,
+                                                builder.CreateString(current_scrambled_word));
+    send([this](Client* c) { return c == host(); }, builder, payload);
+}
+
+void Unscrambled_MiniGame::send_player_payload_data(const Unscrambled_Player& player) {
     flatbuffers::FlatBufferBuilder builder;
 
-    auto payload = CreateUnscrambledHostPayload(builder, time, current_round, builder.CreateString(current_scrambled_word));
-
-    auto miniGame = builder.CreateString(get_camel_case_name());
-    
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_UnscrambledHost,
-                                                      GameStatePayload_UnscrambledHostPayload, payload.Union());
-
-    game->party->send_gamestate([client_id](Client* client) { return client->client_id == client_id; }, builder, gameStatePayload.Union());
-}
-
-void Unscrambled_MiniGame::send_player_payload_data(Client* client) {
-    flatbuffers::FlatBufferBuilder builder;
-
-    // create vector of current word set
+    // the current word set
     std::vector<flatbuffers::Offset<flatbuffers::String>> word_vector;
     for (const auto &word : combinations[current_round - 1]) {
         word_vector.push_back(builder.CreateString(word));
     }
     auto words_vector = builder.CreateVector(word_vector);
 
-    // Never players[...] with a looked-up client: a removed player isn't a party member any more
-    auto it = players.find(client);
-    if (it == players.end()) return;
-    const auto& player = it->second;
-
-    auto payload = CreateUnscrambledPlayerPayload(builder, time, current_round, words_vector, player.has_submitted);
-
-    auto miniGame = builder.CreateString(get_camel_case_name());
-    
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_UnscrambledPlayer,
-                                                      GameStatePayload_UnscrambledPlayerPayload, payload.Union());
-
-    game->party->send_gamestate([client](Client* c) { return c == client; }, builder, gameStatePayload.Union());
+    auto payload = CreateUnscrambledPlayerPayload(builder, countdown.remaining(), current_round, words_vector, player.submitted);
+    Client* client = player.client;
+    send([client](Client* c) { return c == client; }, builder, payload);
 }
 
-void Unscrambled_MiniGame::send_round_result_data(int client_id) {
+void Unscrambled_MiniGame::send_round_result() {
     flatbuffers::FlatBufferBuilder builder;
 
-    // create vector of results
     std::vector<flatbuffers::Offset<FBUnscrambledRoundResultPair>> results_vector;
-    for (const auto &player : players) {
-        auto name = builder.CreateString(player.first->name);
-        results_vector.push_back(CreateFBUnscrambledRoundResultPair(builder, name, player.second.score, player.second.guess, player.second.temp_time_taken));
+    for (const auto &[id, player] : players) {
+        auto name = builder.CreateString(player.client->name);
+        results_vector.push_back(CreateFBUnscrambledRoundResultPair(builder, name, player.submitted, player.guess, player.round_time_taken));
     }
-    auto resultsPayload = builder.CreateVector(results_vector);
+    auto results = builder.CreateVector(results_vector);
 
-    auto payload = CreateUnscrambledRoundResultPayload(builder, current_round, round_target[current_round - 1], resultsPayload);
-
-    auto miniGame = builder.CreateString(get_camel_case_name());
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_UnscrambledRoundResult,
-                                                      GameStatePayload_UnscrambledRoundResultPayload, payload.Union());
-
-    game->party->send_gamestate([client_id](Client* client) { return client->client_id == client_id; }, builder, gameStatePayload.Union());
+    auto payload = CreateUnscrambledRoundResultPayload(builder, current_round, round_target[current_round - 1], results);
+    send([this](Client* c) { return is_host_or_player(c); }, builder, payload);
 }
 
 void Unscrambled_MiniGame::send_results() {
-    if (Client* host_client = host()) {
-        send_result_data(host_client->client_id);
-    }
-    for (auto &player : players) {
-        send_result_data(player.first->client_id);
-    }
-}
-
-void Unscrambled_MiniGame::send_result_data(int client_id) {
     flatbuffers::FlatBufferBuilder builder;
 
-    // create vector of minigame results
     std::vector<flatbuffers::Offset<FBUnscrambledResultPair>> results_vector;
-    auto minigame_results = getMinigameResult();
-    for (const auto &result : minigame_results) {
-        auto name = builder.CreateString(result.first->name);
-        results_vector.push_back(CreateFBUnscrambledResultPair(builder, name, players[result.first].score, players[result.first].time_taken, result.second));
+    for (const auto &[client, placement] : getMinigameResult()) {
+        const Unscrambled_Player* player = find_player(client);
+        if (player == nullptr) continue;
+        auto name = builder.CreateString(client->name);
+        results_vector.push_back(CreateFBUnscrambledResultPair(builder, name, player->score, player->time_taken, placement));
     }
-    auto resultsPayload = builder.CreateVector(results_vector);
+    auto results = builder.CreateVector(results_vector);
 
-    auto payload = CreateUnscrambledResultPayload(builder, resultsPayload);
-
-    auto miniGame = builder.CreateString(get_camel_case_name());
-    
-    auto gameStatePayload = CreateMiniGamePayloadType(builder, miniGame, GameStateType_UnscrambledResult,
-                                                      GameStatePayload_UnscrambledResultPayload, payload.Union());
-
-    game->party->send_gamestate([client_id](Client* client) { return client->client_id == client_id; }, builder, gameStatePayload.Union());
+    auto payload = CreateUnscrambledResultPayload(builder, results);
+    send([this](Client* c) { return is_host_or_player(c); }, builder, payload);
 }
 
-std::vector<std::pair<Client *, int>> Unscrambled_MiniGame::getMinigameResult() {
-    // Highest score first, then the least time taken; equal on both share a placement
-    std::vector<std::pair<Client *, Unscrampled_player_data>> items(players.begin(), players.end());
-    return rank_by(items,
-                   [](const auto &item) { return item.first; },
-                   [](const auto &a, const auto &b) {
-                       if (a.second.score != b.second.score) return a.second.score > b.second.score;
-                       return a.second.time_taken < b.second.time_taken;
-                   });
+// Highest score first, then the least time taken; equal on both share a placement
+bool Unscrambled_MiniGame::ranks_before(const Unscrambled_Player& a, const Unscrambled_Player& b) const {
+    if (a.score != b.score) return a.score > b.score;
+    return a.time_taken < b.time_taken;
 }

@@ -3,14 +3,13 @@ import { GameStateType } from '@/flatbuffers/game-state-type'
 import {
   MessageType,
   Payload,
-  GameStatePayload,
   MiniGameIntroductionPayload,
   MiniGamePayloadType,
   FB_RPSChoice,
   RPSBracketPlayerPayload,
   RPSBracketPlayerInputPayload
 } from '@/flatbuffers/messageClass'
-import { buildMessage } from '@/util/flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
 import TimeComponent from '../TimeComponent.vue'
 import { Builder } from 'flatbuffers'
 import { ref } from 'vue'
@@ -134,13 +133,10 @@ function player_action(action: RPSChoice) {
     FB_RPSChoiceMap[action]
   )
 
-  let miniGame = builder.createString('rpsBracket')
-
-  let miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    'rpsBracket',
     GameStateType.RPSBracketPlayerInput,
-    GameStatePayload.RPSBracketPlayerInputPayload,
     input
   )
 

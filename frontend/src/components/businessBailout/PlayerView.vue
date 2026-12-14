@@ -3,12 +3,11 @@ import { GameStateType } from '@/flatbuffers/game-state-type'
 import {
   MessageType,
   Payload,
-  GameStatePayload,
   BusinessBailoutPlayerInputPayload,
   MiniGameIntroductionPayload,
   MiniGamePayloadType
 } from '@/flatbuffers/messageClass'
-import { buildMessage } from '@/util/flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
 import TimeComponent from '../TimeComponent.vue'
 import { Builder } from 'flatbuffers'
 import { parseBusinessBailoutPlayerPayload } from './parser'
@@ -74,13 +73,10 @@ function click() {
     true
   )
 
-  let miniGame = builder.createString('businessBailout')
-
-  let miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    'businessBailout',
     GameStateType.BusinessBailoutPlayerInput,
-    GameStatePayload.BusinessBailoutPlayerInputPayload,
     input
   )
 

@@ -1,16 +1,16 @@
 <script lang="ts" setup>
-import { ref, defineProps } from 'vue'
+import { computed, ref, defineProps } from 'vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import Introduction from '@/components/introduction/Introduction.vue'
 import {
   GameStateType,
   LaunchPartyLightsPayload,
-  LaunchPartyResultPayload,
   MiniGameIntroductionPayload,
   type MiniGamePayloadType
 } from '@/flatbuffers/messageClass'
 import {
-  type LauncPartyResultPair,
+  launchPartyTimeKind,
+  parseLaunchPartyResults,
   type LaunchPartyLights,
   type LaunchPartyResults
 } from './LaunchPartyProcessor'
@@ -28,6 +28,7 @@ enum ViewState {
   None,
   Introduction,
   MiniGame,
+  RoundResults,
   Results
 }
 
@@ -41,13 +42,24 @@ const intro = ref<IntroductionData>({
 })
 
 const lightsData = ref<LaunchPartyLights>({
-  practice_round: true,
   lights: -1
 })
 
+// the round being played, from the minigame wrapper
+const round = ref(0)
+const maxRounds = ref(0)
+
 const resultsData = ref<LaunchPartyResults>({
+  is_final: false,
+  round: 0,
+  max_rounds: 0,
   results: []
 })
+
+// One column per round, then the total
+const finalColumns = computed(() => ({
+  gridTemplateColumns: `2fr repeat(${resultsData.value.max_rounds + 1}, minmax(0, 1fr))`
+}))
 
 const update = (data: MiniGamePayloadType) => {
   switch (data.gamestatetype()) {
@@ -56,28 +68,15 @@ const update = (data: MiniGamePayloadType) => {
       const lights = readPayload(data, LaunchPartyLightsPayload)
 
       lightsData.value = {
-        practice_round: lights.pratice(),
         lights: Number(lights.lights())
       }
+      round.value = data.round()
+      maxRounds.value = data.maxRounds()
       break
     }
     case GameStateType.LaunchPartyResult: {
-      viewState.value = ViewState.Results
-      const miniGameResultPayload = readPayload(data, LaunchPartyResultPayload)
-
-      const results: LauncPartyResultPair[] = []
-      for (let i = 0; i < miniGameResultPayload.minigameResultsLength(); i++) {
-        const result = miniGameResultPayload.minigameResults(i)
-        if (!result) continue
-        results.push({
-          player: decodeURI(result.name() || ''),
-          reaction_time: Number(result.reactionTime())
-        })
-      }
-
-      resultsData.value = {
-        results: results
-      }
+      resultsData.value = parseLaunchPartyResults(data)
+      viewState.value = resultsData.value.is_final ? ViewState.Results : ViewState.RoundResults
       break
     }
     case GameStateType.MiniGameIntroduction: {
@@ -114,22 +113,19 @@ defineExpose({
             <LightsComponent :value="lightsData.lights" />
           </div>
         </div>
-        <div v-if="lightsData.practice_round">
-          <p class="text-4xl w-full text-center text-white mt-4">
-            Warmup round, no points are given!
+        <div>
+          <p v-if="maxRounds > 0" class="text-4xl w-full text-center text-white mt-4">
+            Round {{ round }} of {{ maxRounds }}
           </p>
-        </div>
-        <div v-else>
           <p class="text-4xl w-full text-center text-white mt-4">Get ready!</p>
         </div>
       </div>
     </div>
-    <div v-else-if="viewState == ViewState.Results">
+    <div v-else-if="viewState == ViewState.RoundResults">
       <div class="flex flex-col gap-4 w-full h-full">
-        <p v-if="lightsData.practice_round" class="text-4xl w-full text-center text-white mt-4">
-          Practice Ranking:
+        <p class="text-4xl w-full text-center text-white mt-4">
+          Round {{ resultsData.round }} results:
         </p>
-        <p v-else class="text-4xl w-full text-center text-white mt-4">Final Ranking:</p>
         <n-scrollbar class="-mb-4">
           <div class="grid gap-4">
             <div class="mx-auto mb-2 w-4/5" v-for="(player, i) in resultsData.results" :key="i">
@@ -140,15 +136,58 @@ defineExpose({
                     ><span class="font-bold col-span-5">{{ player.player }}</span>
                   </p>
                   <p>
-                    <span v-if="player.reaction_time >= 5000 && player.reaction_time < 10000"
+                    <span v-if="launchPartyTimeKind(player.reaction_time) == 'too_early'"
                       >Too early</span
                     >
-                    <span v-else-if="player.reaction_time >= 10000">Too late</span>
+                    <span v-else-if="launchPartyTimeKind(player.reaction_time) == 'too_late'"
+                      >Too late</span
+                    >
                     <span v-else
                       >reaction time: <span class="font-bold">{{ player.reaction_time }}</span
                       >ms</span
                     >
                   </p>
+                </div>
+              </n-card>
+            </div>
+          </div>
+        </n-scrollbar>
+      </div>
+    </div>
+    <div v-else-if="viewState == ViewState.Results">
+      <div class="flex flex-col gap-4 w-full h-full">
+        <p class="text-4xl w-full text-center text-white mt-4">Minigame results:</p>
+        <div class="mx-auto mb-2 w-4/5">
+          <n-card>
+            <div class="w-full grid text-2xl px-1" :style="finalColumns">
+              <p class="pl-16">Name</p>
+              <p v-for="r in resultsData.max_rounds" :key="r">Round {{ r }}</p>
+              <p class="font-bold">Total</p>
+            </div>
+          </n-card>
+        </div>
+        <n-scrollbar class="-mb-4">
+          <div class="grid gap-4">
+            <div class="mx-auto mb-2 w-4/5" v-for="(player, i) in resultsData.results" :key="i">
+              <n-card>
+                <div class="w-full grid text-2xl px-1" :style="finalColumns">
+                  <p class="inline-flex">
+                    <span class="w-16">{{ i + 1 }}.</span
+                    ><span class="font-bold">{{ player.player }}</span>
+                  </p>
+                  <p v-for="r in resultsData.max_rounds" :key="r">
+                    <template v-if="r > player.round_times.length">-</template>
+                    <template
+                      v-else-if="launchPartyTimeKind(player.round_times[r - 1]) == 'too_early'"
+                      >Too early</template
+                    >
+                    <template
+                      v-else-if="launchPartyTimeKind(player.round_times[r - 1]) == 'too_late'"
+                      >Too late</template
+                    >
+                    <template v-else>{{ player.round_times[r - 1] }}ms</template>
+                  </p>
+                  <p class="font-bold">{{ player.reaction_time }}ms</p>
                 </div>
               </n-card>
             </div>

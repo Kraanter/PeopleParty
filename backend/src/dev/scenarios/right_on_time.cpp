@@ -23,6 +23,7 @@ Scenario right_on_time_basic() {
     s.name = "right_on_time_basic";
     s.game = "right_on_time";
     s.seed = 2026;
+    s.any_seed = true;
     s.players = {"Ann", "Bob", "Cat", "Dan"};
     for (int round : {1, 2, 3}) {
         s.inputs.push_back({.player = 0, .round = round, .at = 1000, .build = right_on_time::stop_at(100)});

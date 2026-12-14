@@ -18,16 +18,18 @@ class Game;
 
 // The MiniGamePayloadType wrapper around a minigame payload: the union tag and GameStateType come
 // from T, so they can't mismatch. builder.sh emits both enums from one list; the union only adds
-// NONE = 0 in front (guarded by tests/union-tag-test.cpp). Used by MiniGame::send and the dev
-// scenarios' bot input.
+// NONE = 0 in front (guarded by tests/union-tag-test.cpp). `round`/`max_rounds` are the sending
+// game's round_number()/max_round_count() (0 = none). Used by MiniGame::send and the dev scenarios'
+// bot input.
 template <typename T>
 flatbuffers::Offset<MiniGamePayloadType> wrap_minigame_payload(flatbuffers::FlatBufferBuilder& builder, const std::string& minigame,
-                                                               flatbuffers::Offset<T> payload)
+                                                               flatbuffers::Offset<T> payload, int round = 0, int max_rounds = 0)
 {
     constexpr GameStatePayload tag = GameStatePayloadTraits<T>::enum_value;
     static_assert(tag != GameStatePayload_NONE, "T is not a GameStatePayload member");
     auto name = builder.CreateString(minigame);
-    return CreateMiniGamePayloadType(builder, name, static_cast<GameStateType>(tag - 1), tag, payload.Union());
+    return CreateMiniGamePayloadType(builder, name, static_cast<GameStateType>(tag - 1), tag, payload.Union(),
+                                     static_cast<int16_t>(round), static_cast<int16_t>(max_rounds));
 }
 
 enum class MiniGameStage : std::uint8_t { INTRODUCTION, PLAYING, ENDING, RESULT };
@@ -54,9 +56,13 @@ public:
     // screen ends (RPSBracket's pops its bracket).
     virtual std::vector<std::pair<Client*, int>> getMinigameResult() = 0;
     MiniGameStage stage() const { return stage_; }
-    // The round being played, 1-based, from the tick its first sub-phase begins (where Phase 3's
-    // on_round_start runs); 0 for a game without rounds. Scenario inputs are timed from it.
+    // The round being played, 1-based, from the tick its first sub-phase begins (where
+    // RoundMiniGame's on_round_start runs); 0 for a game without rounds. Scenario inputs are timed
+    // from it, and send<T> stamps it into every frame's wrapper (MiniGamePayloadType.round).
     virtual int round_number() const { return 0; }
+    // The fixed round count (MiniGamePayloadType.max_rounds); 0 for no rounds, or when elimination
+    // decides when the game ends
+    virtual int max_round_count() const { return 0; }
 
     virtual std::string get_display_name() = 0;
     virtual std::string get_camel_case_name() = 0;
@@ -90,11 +96,13 @@ protected:
     // The party's current non-host clients
     std::vector<Client*> players() const;
 
-    // Sends a minigame payload: the union tag and GameStateType come from T, so they can't mismatch
+    // Sends a minigame payload: the union tag and GameStateType come from T, so they can't mismatch.
+    // The wrapper also carries round_number()/max_round_count().
     template <typename T>
     void send(const std::function<bool(Client*)>& filter, flatbuffers::FlatBufferBuilder& builder, flatbuffers::Offset<T> payload)
     {
-        send_wrapper(filter, builder, wrap_minigame_payload(builder, get_camel_case_name(), payload));
+        send_wrapper(filter, builder,
+                     wrap_minigame_payload(builder, get_camel_case_name(), payload, round_number(), max_round_count()));
     }
 
 private:

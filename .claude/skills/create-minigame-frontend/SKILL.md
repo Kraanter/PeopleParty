@@ -596,12 +596,10 @@ Template:
 
 ```ts
 import * as flatbuffers from 'flatbuffers'
-import { buildMessage } from '@/util/flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
 import {
-  GameStatePayload,
   GameStateType,
   MessageType,
-  MiniGamePayloadType,
   Payload,
   {GameName}PlayerInputPayload
 } from '@/flatbuffers/messageClass'
@@ -613,13 +611,12 @@ const sendPlayerInput = (/* action params */) => {
     builder, /* fields */
   )
 
-  const miniGame = builder.createString('{gameName}')
-
-  const miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  // The union tag is derived from the GameStateType. Never call flatc's positional
+  // MiniGamePayloadType.createMiniGamePayloadType: its parameters change with every wrapper field.
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    '{gameName}',
     GameStateType.{GameName}PlayerInput,
-    GameStatePayload.{GameName}PlayerInputPayload,
     playerInput
   )
 
@@ -629,7 +626,7 @@ const sendPlayerInput = (/* action params */) => {
 }
 ```
 
-**IMPORTANT**: The game name string passed to `builder.createString()` MUST match
+**IMPORTANT**: The game name string passed to `buildMiniGamePayload()` MUST match
 `get_camel_case_name()` from the backend.
 
 #### Mobile Responsive Design Rules

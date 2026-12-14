@@ -3,7 +3,6 @@ import {
   CrazyCountingPlayerInputPayload,
   CrazyCountingPlayerUpdatePayload,
   CrazyCountingResultPayload,
-  GameStatePayload,
   GameStateType,
   Input,
   MessageType,
@@ -14,7 +13,7 @@ import {
 import { formatMilliseconds } from '@/util/funcs'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { computed, ref } from 'vue'
-import { buildMessage } from '../../util/flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from '../../util/flatbufferMessageBuilder'
 import * as flatbuffers from 'flatbuffers'
 import PartyButton from '../PartyButton.vue'
 import PeoplePartyLogo from '../PeoplePartyLogo.vue'
@@ -106,13 +105,10 @@ const sendPlayerAction = (action: Input) => {
     action
   )
 
-  let miniGame = builder.createString('crazyCounting')
-
-  let miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    'crazyCounting',
     GameStateType.CrazyCountingPlayerInput,
-    GameStatePayload.CrazyCountingPlayerInputPayload,
     playerInput
   )
 

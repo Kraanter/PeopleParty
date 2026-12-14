@@ -27,6 +27,7 @@ Scenario memory_mixer_basic() {
     s.name = "memory_mixer_basic";
     s.game = "memory_mixer";
     s.seed = 2026;
+    s.any_seed = true;
     s.players = {"Ann", "Bob", "Cat", "Dan"};
     for (int round : {1, 2, 3}) {
         s.inputs.push_back({.player = 0, .round = round, .at = 16000, .build = memory_mixer::guess(true)});

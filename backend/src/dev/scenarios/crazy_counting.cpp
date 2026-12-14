@@ -33,6 +33,7 @@ Scenario crazy_counting_basic() {
     s.name = "crazy_counting_basic";
     s.game = "crazy_counting";
     s.seed = 2026;
+    s.any_seed = true;
     s.players = {"Ann", "Bob", "Cat", "Dan"};
     s.inputs = {
         crazy_counting::count_to(0, 2000, 0),

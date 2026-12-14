@@ -184,7 +184,14 @@ export function miniGameInput(
   const builder = new flatbuffers.Builder()
   const inner = build(builder)
   const name = builder.createString(minigame)
-  const payload = MiniGamePayloadType.createMiniGamePayloadType(builder, name, type, tag, inner)
+  // start/add/end, not the positional createMiniGamePayloadType: it changes whenever the wrapper
+  // gets a field (round/max_rounds, which only the server fills), as frontend buildMiniGamePayload
+  MiniGamePayloadType.startMiniGamePayloadType(builder)
+  MiniGamePayloadType.addMinigame(builder, name)
+  MiniGamePayloadType.addGamestatetype(builder, type)
+  MiniGamePayloadType.addGamestatepayloadType(builder, tag)
+  MiniGamePayloadType.addGamestatepayload(builder, inner)
+  const payload = MiniGamePayloadType.endMiniGamePayloadType(builder)
   return finish(builder, MessageType.MiniGame, Payload.MiniGamePayloadType, payload)
 }
 

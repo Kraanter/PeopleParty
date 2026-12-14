@@ -47,6 +47,9 @@ struct Scenario {
     // Box2D or float-heavy: exact placements (and "every input sent") are only checked on the
     // platform they were recorded on, see SCENARIO_RECORDING_PLATFORM
     bool physics = false;
+    // The script gives expected_placements whatever the seed (inputs read the answers from the
+    // running game): tests/scenario-test.cpp also plays it with a few other seeds
+    bool any_seed = false;
 };
 
 // Where physics scenarios' placements were recorded. Floating point can differ elsewhere (FMA

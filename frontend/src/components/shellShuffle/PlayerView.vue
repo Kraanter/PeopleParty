@@ -4,7 +4,6 @@ import * as flatbuffers from 'flatbuffers'
 import TimeComponent from '../TimeComponent.vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import {
-  GameStatePayload,
   GameStateType,
   MessageType,
   MiniGameIntroductionPayload,
@@ -12,7 +11,7 @@ import {
   Payload,
   ShellShufflePlayerInputPayload
 } from '@/flatbuffers/messageClass'
-import { buildMessage } from '@/util/flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { parseShellShufflePlayerPayload, parseShellShuffleResult } from './ShellShuffleProcessor'
 import type { ShellShufflePlayerData, ShellShuffleResult } from './ShellShuffleModels'
@@ -85,13 +84,10 @@ const sendCupGuess = (cupIndex: number) => {
     cupIndex
   )
 
-  const gameName = builder.createString('shellShuffle')
-
-  const mgPayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const mgPayload = buildMiniGamePayload(
     builder,
-    gameName,
+    'shellShuffle',
     GameStateType.ShellShufflePlayerInput,
-    GameStatePayload.ShellShufflePlayerInputPayload,
     inputPayload
   )
 

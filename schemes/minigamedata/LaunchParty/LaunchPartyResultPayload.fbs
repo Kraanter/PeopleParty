@@ -1,10 +1,12 @@
 table FBLaunchPartyResultPair {
     name: string;
-    reaction_time: ulong;
+    reaction_time: ulong;   // the round's time on a round result; the summed total on the final result
+    round_times: [long];    // the time per round played so far (ms)
 }
 
 table LaunchPartyResultPayload {
     minigame_results: [FBLaunchPartyResultPair];
+    is_final: bool;         // false: a round result (this round's times); true: the final result (totals)
 }
 
 root_type LaunchPartyResultPayload;

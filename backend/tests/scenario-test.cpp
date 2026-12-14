@@ -114,3 +114,27 @@ TEST_CASE("Scenarios") {
         }
     }
 }
+
+// A scenario whose script holds for every seed (Scenario::any_seed) keeps its placements under other
+// seeds too. Its inputs read the answers from the running game, so this checks the game logic, not
+// one lucky draw (Phase 3's round conversions must keep the order of the random draws only for the
+// recorded scenarios).
+TEST_CASE("Scenarios under other seeds") {
+    for (const Scenario& scenario : all_scenarios()) {
+        if (!scenario.any_seed) continue;
+        SUBCASE(scenario.name.c_str()) {
+            for (std::uint32_t seed : {1u, 7u, 42u, 1234u, 99991u}) {
+                Scenario reseeded = scenario;
+                reseeded.seed = seed;
+                ScenarioRun run = run_scenario(reseeded);
+                REQUIRE(run.reached_leaderboard);
+                std::string problems;
+                for (const std::string& problem : run.problems) problems += "\n  " + problem;
+                CHECK_MESSAGE(run.problems.empty(), "seed " << seed << ", input problems:" << problems);
+                CHECK_MESSAGE(by_name(run.placements) == by_name(scenario.expected_placements),
+                              "seed " << seed << ": expected " << initializer(scenario.expected_placements)
+                                      << "\n  actual " << initializer(run.placements));
+            }
+        }
+    }
+}

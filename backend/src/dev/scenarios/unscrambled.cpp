@@ -21,6 +21,7 @@ Scenario unscrambled_basic() {
     s.name = "unscrambled_basic";
     s.game = "unscrambled";
     s.seed = 2026;
+    s.any_seed = true;
     s.players = {"Ann", "Bob", "Cat", "Dan"};
     for (int round : {1, 2, 3, 4}) {
         s.inputs.push_back({.player = 0, .round = round, .at = 3000, .build = unscrambled::guess(true)});

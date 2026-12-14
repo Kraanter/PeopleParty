@@ -3,25 +3,24 @@ import { ref } from 'vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import TimeComponent from '../TimeComponent.vue'
 import {
-  GameStatePayload,
   GameStateType,
   LaunchPartyLightsPayload,
   LaunchPartyPlayerInputPayload,
   LaunchPartyPlayerTimePayload,
-  LaunchPartyResultPayload,
   MessageType,
   MiniGameIntroductionPayload,
   MiniGamePayloadType,
   Payload
 } from '@/flatbuffers/messageClass'
 import {
+  launchPartyTimeKind,
+  parseLaunchPartyResults,
   type LauncPartyResultPair,
   type LaunchPartyLights,
-  type LaunchPartyPlayerFeedback,
-  type LaunchPartyResults
+  type LaunchPartyPlayerFeedback
 } from './LaunchPartyProcessor'
 import * as flatbuffers from 'flatbuffers'
-import { buildMessage } from '@/util/flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import LightsComponent from './LightsComponent.vue'
 import PartyButton from '@/components/PartyButton.vue'
@@ -52,7 +51,6 @@ const intro = ref<IntroductionData>({
 })
 
 const lightsData = ref<LaunchPartyLights>({
-  practice_round: true,
   lights: -1
 })
 
@@ -60,14 +58,14 @@ const playerFeedback = ref<LaunchPartyPlayerFeedback>({
   reaction_time: -10000
 })
 
-const resultsData = ref<LaunchPartyResults>({
-  results: []
-})
-
+// this player's row of the last result: this round's time, or the total on the final result
 const personalResult = ref<LauncPartyResultPair>({
   player: '',
-  reaction_time: -10000
+  reaction_time: -10000,
+  round_times: []
 })
+const resultIsFinal = ref(false)
+const resultRound = ref(0)
 
 let hasSendLag: boolean = false
 
@@ -83,7 +81,6 @@ const update = (data: MiniGamePayloadType) => {
       }
 
       lightsData.value = {
-        practice_round: lights.pratice(),
         lights: Number(lights.lights())
       }
       break
@@ -98,28 +95,12 @@ const update = (data: MiniGamePayloadType) => {
     }
     case GameStateType.LaunchPartyResult: {
       viewState.value = ViewState.Results
-      const miniGameResultPayload = readPayload(data, LaunchPartyResultPayload)
+      const results = parseLaunchPartyResults(data)
+      resultIsFinal.value = results.is_final
+      resultRound.value = results.round
 
-      const results: LauncPartyResultPair[] = []
-      for (let i = 0; i < miniGameResultPayload.minigameResultsLength(); i++) {
-        const result = miniGameResultPayload.minigameResults(i)
-        if (!result) continue
-        results.push({
-          player: decodeURI(result.name() || ''),
-          reaction_time: Number(result.reactionTime())
-        })
-
-        if (result.name() == websocketStore.clientName) {
-          personalResult.value = {
-            player: decodeURI(result.name() || ''),
-            reaction_time: Number(result.reactionTime())
-          }
-        }
-      }
-
-      resultsData.value = {
-        results: results
-      }
+      const own = results.results.find((r) => r.player === websocketStore.clientName)
+      if (own) personalResult.value = own
       break
     }
     case GameStateType.MiniGameIntroduction: {
@@ -143,13 +124,10 @@ const sendPlayerAction = (pressed: boolean) => {
     pressed
   )
 
-  let miniGame = builder.createString('launchParty')
-
-  let miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    'launchParty',
     GameStateType.LaunchPartyPlayerInput,
-    GameStatePayload.LaunchPartyPlayerInputPayload,
     playerInput
   )
 
@@ -196,11 +174,6 @@ defineExpose({
             <p class="text-4xl m-6">Launch!</p>
           </PartyButton>
         </div>
-        <div v-if="lightsData.practice_round">
-          <p class="text-2xl w-full text-center text-white mt-4">
-            Warmup round, no points are given!
-          </p>
-        </div>
         <div v-if="playerFeedback.reaction_time != -10000" class="mt-4">
           <p class="text-3xl text-center text-white mt-2">
             <span v-if="playerFeedback.reaction_time < 0">Too early!</span>
@@ -214,22 +187,30 @@ defineExpose({
     </div>
   </template>
   <template v-else-if="viewState == ViewState.Results">
-    <div class="h-full w-full flex flex-cols mr-auto justify-center text-center mt-40">
-      <p v-if="personalResult" class="text-4xl text-center text-white mt-4">
-        <span v-if="personalResult.reaction_time >= 5000 && personalResult.reaction_time < 10000"
-          >Too early</span
-        >
-        <span
-          v-else-if="
-            personalResult.reaction_time >= 10000 || personalResult.reaction_time == -10000
-          "
-          >Too late</span
-        >
-        <span v-else
-          >reaction time: <span class="font-bold">{{ personalResult.reaction_time }}</span
-          >ms</span
-        >
-      </p>
+    <div class="h-full w-full flex flex-col mr-auto items-center text-center mt-40">
+      <!-- The final result: only the sum of both rounds -->
+      <template v-if="resultIsFinal">
+        <p class="text-3xl text-center text-white">Total</p>
+        <p class="text-4xl text-center text-white mt-4">
+          <span class="font-bold">{{ personalResult.reaction_time }}</span
+          >ms
+        </p>
+      </template>
+      <template v-else>
+        <p class="text-3xl text-center text-white">Round {{ resultRound }}</p>
+        <p class="text-4xl text-center text-white mt-4">
+          <span v-if="launchPartyTimeKind(personalResult.reaction_time) == 'too_early'"
+            >Too early</span
+          >
+          <span v-else-if="launchPartyTimeKind(personalResult.reaction_time) == 'too_late'"
+            >Too late</span
+          >
+          <span v-else
+            >reaction time: <span class="font-bold">{{ personalResult.reaction_time }}</span
+            >ms</span
+          >
+        </p>
+      </template>
     </div>
   </template>
 </template>

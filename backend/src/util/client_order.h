@@ -11,4 +11,8 @@ struct ClientIdLess {
     bool operator()(const Client* a, const Client* b) const;
 };
 
+// A client's client_id, for headers that can't see a complete Client (client.h includes party.h,
+// which includes game.h and every minigame header): RoundMiniGame keys its players by it
+int client_id_of(const Client* client);
+
 #endif //PEOPLEPARTY_BACKEND_CLIENT_ORDER_H

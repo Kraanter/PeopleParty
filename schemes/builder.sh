@@ -52,6 +52,11 @@ echo "table MiniGamePayloadType {" >> "$GameStateTypeOutputFile"
 echo "    minigame: string;" >> "$GameStateTypeOutputFile"
 echo "    gamestatetype: GameStateType;" >> "$GameStateTypeOutputFile"
 echo "    gamestatepayload: GameStatePayload;" >> "$GameStateTypeOutputFile"
+# The round being played and the round count, set by MiniGame::send<T> for a RoundMiniGame (0 = not
+# a round game / no fixed count). Scalars make flatc's TS createMiniGamePayloadType positional: the
+# frontend builds the wrapper with buildMiniGamePayload (start/add/end), so new fields never break it.
+echo "    round: short;" >> "$GameStateTypeOutputFile"
+echo "    max_rounds: short;" >> "$GameStateTypeOutputFile"
 echo "}" >> "$GameStateTypeOutputFile"
 echo "" >> "$GameStateTypeOutputFile"
 echo "root_type MiniGamePayloadType;" >> "$GameStateTypeOutputFile"

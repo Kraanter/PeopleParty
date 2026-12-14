@@ -44,6 +44,10 @@ bool ClientIdLess::operator()(const Client* a, const Client* b) const {
   return a->client_id < b->client_id;
 }
 
+int client_id_of(const Client* client) {
+  return client->client_id;
+}
+
 std::ostream& operator<<(std::ostream& stream, const Client& client) {
   stream << client.name << " (" << client.party->party_id << ")";
   return stream;
