@@ -34,6 +34,17 @@ flatbuffers::Offset<MiniGamePayloadType> wrap_minigame_payload(flatbuffers::Flat
 
 enum class MiniGameStage : std::uint8_t { INTRODUCTION, PLAYING, ENDING, RESULT };
 
+inline const char* stage_name(MiniGameStage stage)
+{
+    switch (stage) {
+        case MiniGameStage::INTRODUCTION: return "INTRODUCTION";
+        case MiniGameStage::PLAYING: return "PLAYING";
+        case MiniGameStage::ENDING: return "ENDING";
+        case MiniGameStage::RESULT: return "RESULT";
+    }
+    return "?";
+}
+
 // The lifecycle every minigame shares, driven by Game's fixed tick (no timers):
 //   INTRODUCTION  the intro screen, sent at once and then every 500 ms of `countdown`
 //   PLAYING       on_start() once, then on_tick(dt) every tick; input reaches the game only here
@@ -63,6 +74,9 @@ public:
     // The fixed round count (MiniGamePayloadType.max_rounds); 0 for no rounds, or when elimination
     // decides when the game ends
     virtual int max_round_count() const { return 0; }
+    // The round loop's stage while PLAYING (RoundMiniGame: "PLAYING" or "ROUND_RESULT"); nullptr
+    // otherwise and for a game without rounds. Read by the scenario frame recorder for its screen key.
+    virtual const char* round_stage_name() const { return nullptr; }
 
     virtual std::string get_display_name() = 0;
     virtual std::string get_camel_case_name() = 0;

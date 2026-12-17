@@ -85,8 +85,11 @@ void MemoryMixer_MiniGame::set_round_difficulty(int round, double amount_of_play
 
     max_correct = (grid_size * grid_size) / unique_symbols;
 
-    if (amount_of_players > (max_correct / unique_symbols)) {
-        max_on_card = std::ceil(amount_of_players / (max_correct / unique_symbols));
+    // 0 from round 4 (25 / 6 / 6): dividing by it gave infinity, and converting that to int is
+    // undefined behaviour (UBSan reports it). max_on_card is overridden below anyway.
+    int per_symbol = max_correct / unique_symbols;
+    if (per_symbol > 0 && amount_of_players > per_symbol) {
+        max_on_card = std::ceil(amount_of_players / per_symbol);
         if (max_on_card < 1) {
             max_on_card = 1;
         }

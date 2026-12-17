@@ -55,9 +55,11 @@ Game::~Game() {
     director = nullptr;
 }
 
-void Game::attach_scenario(const Scenario& scenario) {
+void Game::attach_scenario(const Scenario& scenario, bool record) {
     if (director != nullptr) return;
-    director = new ScenarioDirector(this, scenario);
+    director = new ScenarioDirector(this, scenario, record);
+    // After the assignment: the bots' lobby frames reach the director through scenario()
+    director->start();
 }
 
 void Game::process_input(const Message* payload, Client* from) {
@@ -123,6 +125,8 @@ void Game::state_finished(GameState* state) {
         }
         // Called once: RPSBracket's result pops its bracket
         std::vector<std::pair<Client*, int>> result = minigame->getMinigameResult();
+        last_result_.clear();
+        for (const auto& [client, placement] : result) last_result_.emplace_back(client->client_id, placement);
         if (director != nullptr) director->on_result(result);
         update_leaderboard(result);
         pending_state = new Leaderboard(this);

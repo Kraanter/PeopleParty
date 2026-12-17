@@ -1,6 +1,8 @@
 #include "scenario_director.h"
 
 #include <algorithm>
+#include <chrono>
+#include <ctime>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -14,18 +16,18 @@
 
 namespace {
 
-const char* stage_name(MiniGameStage stage) {
-    switch (stage) {
-        case MiniGameStage::INTRODUCTION: return "INTRODUCTION";
-        case MiniGameStage::PLAYING: return "PLAYING";
-        case MiniGameStage::ENDING: return "ENDING";
-        case MiniGameStage::RESULT: return "RESULT";
-    }
-    return "?";
-}
-
 constexpr std::uint64_t FNV_OFFSET = 14695981039346656037ull;
 constexpr std::uint64_t FNV_PRIME = 1099511628211ull;
+
+// This thread's CPU time. A tick timed by the wall clock also counts the time the OS ran something
+// else in the middle of it, which on a loaded machine is tens of ms for a tick of under 1 ms.
+double thread_cpu_ms() {
+#ifdef CLOCK_THREAD_CPUTIME_ID
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+#endif
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 std::uint64_t fnv1a(std::uint64_t hash, const std::string& bytes) {
     for (unsigned char c : bytes) {
@@ -37,22 +39,34 @@ std::uint64_t fnv1a(std::uint64_t hash, const std::string& bytes) {
 
 }  // namespace
 
-ScenarioDirector::ScenarioDirector(Game* game, const Scenario& scenario) : game(game), scenario_(scenario) {
+ScenarioDirector::ScenarioDirector(Game* game, const Scenario& scenario, bool record)
+    : game(game), scenario_(scenario), recording(record) {
     pin_settings();
+}
+
+void ScenarioDirector::start() {
+    // The lobby already sent the host its opening frames, before this director existed: send them
+    // again, with the pinned settings, so a recording opens as a real host connect does
+    if (auto prep = dynamic_cast<PartyPrep*>(game->current_state())) {
+        prep->start();
+    }
 
     // In order, one after another: client ids rise in scenario order, and every Client*-keyed
-    // map (ClientIdLess) iterates the bots in that order
+    // map (ClientIdLess) iterates the bots in that order. Each joins like a phone: the name the
+    // browser encodes into the join URL, and a lobby update for everyone.
     for (const std::string& name : scenario_.players) {
-        Client* bot = client_repository.CreateClient(name, game->party);
+        Client* bot = client_repository.CreateClient(browser_path_encode(name), game->party);
         bot->scripted = true;
         bots.push_back(bot);
     }
-
-    // The lobby already sent the host its settings: show the pinned ones
-    if (auto prep = dynamic_cast<PartyPrep*>(game->current_state())) {
-        prep->send_host_party_settings();
-    }
     std::cout << "scenario " << scenario_.name << " attached to party " << game->party->party_id << std::endl;
+}
+
+std::string ScenarioDirector::plain_name(const Client* client) const {
+    for (size_t i = 0; i < bots.size(); i++) {
+        if (bots[i] == client) return scenario_.players[i];
+    }
+    return client->name;
 }
 
 void ScenarioDirector::pin_settings() {
@@ -142,10 +156,25 @@ void ScenarioDirector::before_tick(GameState* state, int dt) {
 
     now += dt;
     clock = now;
+    // The tick itself runs right after this returns (Game::advance)
+    tick_started_ms = thread_cpu_ms();
 }
 
 void ScenarioDirector::after_tick(GameState* state) {
     auto minigame = dynamic_cast<MiniGame*>(state);
+
+    // CPU time of the countdown tick and the state's tick, against the state's own interval
+    double ms = thread_cpu_ms() - tick_started_ms;
+    if (state->tick_interval > 0 &&
+        (slowest_tick_.interval == 0 || ms / state->tick_interval > slowest_tick_.ms / slowest_tick_.interval)) {
+        std::string screen = minigame != nullptr ? std::string("MiniGame ") + stage_name(minigame->stage())
+                                                 : dynamic_cast<Leaderboard*>(state) != nullptr ? "Leaderboard" : "?";
+        if (minigame != nullptr && minigame->round_stage_name() != nullptr) {
+            screen += std::string(" ") + minigame->round_stage_name() + " r" + std::to_string(minigame->round_number());
+        }
+        slowest_tick_ = {ms, state->tick_interval, screen};
+    }
+
     if (!playing || minigame == nullptr || minigame->stage() == MiniGameStage::INTRODUCTION) return;
 
     // PLAYING began on this tick (on_start ran in it), and so did round 1 for round games
@@ -159,7 +188,7 @@ void ScenarioDirector::on_result(const std::vector<std::pair<Client*, int>>& pla
     playing = false;
 
     for (const auto& [client, placement] : placements) {
-        placements_.emplace_back(client->name, placement);
+        placements_.emplace_back(plain_name(client), placement);
     }
     for (int i = 0; i < (int)scenario_.inputs.size(); i++) {
         if (!sent[i]) problems_.push_back(describe(i) + " was never sent");
@@ -180,4 +209,33 @@ void ScenarioDirector::on_sent(const Client* to, const std::string& message) {
     digest = fnv1a(digest, to->name);
     digest = fnv1a(digest, std::string(1, '\0'));
     digest = fnv1a(digest, message);
+}
+
+void ScenarioDirector::on_frame(const Client* to, const std::string& message) {
+    if (!recording) return;
+    recorder_.record(to, message, clock, game->current_state());
+}
+
+bool ScenarioDirector::write_fixture(const std::string& path) const {
+    if (!recording) return false;
+
+    FixtureInfo info;
+    info.scenario = scenario_.name;
+    info.game = scenario_.game;
+    // The name's suffix: <game>_basic or <game>_crowd (checked by scenario-test)
+    size_t underscore = scenario_.name.rfind('_');
+    info.fixture = underscore == std::string::npos ? scenario_.name : scenario_.name.substr(underscore + 1);
+    const MiniGameRegistration* registration = find_minigame(scenario_.game);
+    info.local_only = registration != nullptr && registration->local_only;
+    info.seed = scenario_.seed;
+    info.party_id = game->party->party_id;
+    info.placements = placements_;
+    for (size_t i = 0; i < bots.size(); i++) {
+        FixtureInfo::Player player{.typed = scenario_.players[i], .roster_index = (int)i};
+        for (const auto& [name, placement] : placements_) {
+            if (name == scenario_.players[i]) player.placement = placement;
+        }
+        info.players[bots[i]->client_id] = player;
+    }
+    return recorder_.write_json(path, info);
 }

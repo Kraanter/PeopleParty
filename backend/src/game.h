@@ -56,9 +56,13 @@ public:
     std::int64_t clock_ms() const;
 
     // Scenario mode (dev only, Phase 2c): adds the scenario's bots and plays its game with them.
-    // Call once, right after start().
-    void attach_scenario(const Scenario& scenario);
+    // Call once, right after start(). With `record`, the director keeps every frame each client
+    // receives (the headless runner's fixtures and playability stats).
+    void attach_scenario(const Scenario& scenario, bool record = false);
     ScenarioDirector* scenario() const { return director; }
+    // The last minigame's placements (client id, placement), as Game recorded them. Kept for the
+    // tests: getMinigameResult() can be called only once (RPSBracket pops its bracket).
+    const std::vector<std::pair<int, int>>& last_result() const { return last_result_; }
 
     int getPartyId();
     // A socket message: delivered, then a finished state is replaced
@@ -94,6 +98,7 @@ private:
     std::string last_minigame;  // registry key of the last minigame played
 
     ScenarioDirector *director = nullptr;
+    std::vector<std::pair<int, int>> last_result_;
 
     int accumulator = 0;   // game time not yet ticked, ms
     LoopTimerId ticker = 0;

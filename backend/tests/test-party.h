@@ -1,8 +1,11 @@
 #ifndef PEOPLEPARTY_BACKEND_TEST_PARTY_H
 #define PEOPLEPARTY_BACKEND_TEST_PARTY_H
 
+#include <doctest/doctest.h>
+
 #include <chrono>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../src/game.h"
@@ -119,6 +122,22 @@ inline std::string screen_of(GameState* state) {
         }
     }
     return "?";
+}
+
+// The minigame that just ended placed each of `players` exactly once, within 1..its result size
+// (Game::last_result). A result may also hold players removed mid-game.
+inline void check_everyone_placed(TestParty& test, const std::vector<Client*>& players) {
+    const std::vector<std::pair<int, int>>& result = test.game()->last_result();
+    for (Client* player : players) {
+        int times = 0;
+        for (const auto& [client_id, placement] : result) {
+            if (client_id != player->client_id) continue;
+            times++;
+            CHECK(placement >= 1);
+            CHECK(placement <= (int)result.size());
+        }
+        CHECK_MESSAGE(times == 1, player->name << " is placed " << times << " times");
+    }
 }
 
 inline std::string join_screens(const std::vector<std::string>& screens) {

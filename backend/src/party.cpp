@@ -61,8 +61,12 @@ Client* Party::get_client(int client_id) {
 const void Party::send_message(const std::function<bool(Client *)> &expression, const std::string &message) {
     // Everything runs on the loop thread, so send directly (a detached client's send is a no-op)
     assert_loop_thread();
+    // A scenario sees every frame (the lobby, the minigame, the leaderboard, pauses) for its
+    // recording; heartbeats are empty and carry nothing to replay
+    ScenarioDirector* director = game != nullptr && !message.empty() ? game->scenario() : nullptr;
     for (Client* client : get_clients()) {
         if (expression(client)) {
+            if (director != nullptr) director->on_frame(client, message);
             client->send(message);
         }
     }

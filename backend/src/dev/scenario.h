@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -41,7 +42,9 @@ struct Scenario {
     std::string name;                 // e.g. "launch_party_basic"
     std::string game;                 // snake_case minigame key (the backend folder name)
     std::uint32_t seed = 1;           // pp::seed, set right before the minigame is constructed
-    std::vector<std::string> players; // the bots, in this order (plain ASCII names)
+    // The bots, in this order, as a person types them (e.g. "Zoë 🎉"). The director creates each
+    // bot with browser_path_encode(name), the form the join path stores; placements use these names.
+    std::vector<std::string> players;
     std::vector<ScenarioInput> inputs;
     std::vector<std::pair<std::string, int>> expected_placements; // name → placement
     // Box2D or float-heavy: exact placements (and "every input sent") are only checked on the
@@ -51,6 +54,17 @@ struct Scenario {
     // running game): tests/scenario-test.cpp also plays it with a few other seeds
     bool any_seed = false;
 };
+
+// A name as the backend stores it after a real join: the browser percent-encodes the WebSocket
+// URL's path (frontend confettiStore.ts join: `/join/${roomId}/${name}`), so spaces and non-ASCII
+// arrive as %XX (UTF-8, uppercase hex). Plain ASCII names come back unchanged.
+std::string browser_path_encode(std::string_view name);
+
+// The crowd roster (docs/ui-requirements.md §2): 16 names that cover the worst cases the name
+// policy allows, in this order. A `<game>_crowd` scenario plays the first min(16, max_players).
+const std::vector<std::string>& crowd_roster();
+// The first `count` roster names
+std::vector<std::string> crowd_players(int count);
 
 // Where physics scenarios' placements were recorded. Floating point can differ elsewhere (FMA
 // contraction, libm), so a physics game may take another path there.

@@ -33,7 +33,14 @@ std::vector<std::string> play_with_removal(const std::string& game, int players)
 
         auto track = [&] {
             std::string now = screen_of(test.state());
-            if (now != screens.back()) screens.push_back(now);
+            if (now != screens.back()) {
+                screens.push_back(now);
+                // The minigame just ended: every player still in the party got a placement
+                if (now == "Leaderboard") {
+                    std::vector<Client*> remaining(test.players.begin() + 1, test.players.end());
+                    check_everyone_placed(test, remaining);
+                }
+            }
             if (now == "Leaderboard") test.send(test.host, TestParty::leaderboard_skip_message());
             return now;
         };
@@ -73,6 +80,11 @@ TEST_CASE("Removed player") {
     for (const MiniGameTestCase& c : minigame_test_cases()) {
         SUBCASE(c.key.c_str()) {
             CHECK_EQ(play_with_removal(c.key, c.players), c.screens);
+        }
+        if (c.players_stress > 0) {
+            SUBCASE((c.key + " x" + std::to_string(c.players_stress)).c_str()) {
+                CHECK_EQ(play_with_removal(c.key, c.players_stress), c.screens);
+            }
         }
     }
 }

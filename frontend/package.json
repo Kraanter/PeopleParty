@@ -11,9 +11,10 @@
     "type-check": "vue-tsc --build --force",
     "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts --fix --ignore-path .gitignore",
     "lint:check": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts --ignore-path .gitignore",
-    "format": "prettier --write src/",
-    "format:check": "prettier --check src/",
-    "build:analyze": "vite build --mode analyze"
+    "format": "prettier --write src/ tests/ playwright.config.ts",
+    "format:check": "prettier --check src/ tests/ playwright.config.ts",
+    "build:analyze": "vite build --mode analyze",
+    "test:visual": "tsx tests/visual/run.ts"
   },
   "dependencies": {
     "date-fns": "^3.6.0",
@@ -26,6 +27,7 @@
     "vue-router": "^4.3.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@rushstack/eslint-patch": "^1.8.0",
     "@tsconfig/node20": "^20.1.4",
     "@types/node": "^20.14.2",
@@ -41,6 +43,7 @@
     "prettier": "^3.2.5",
     "rollup-plugin-visualizer": "^6.0.3",
     "tailwindcss": "^3.4.3",
+    "tsx": "^4.23.16",
     "typescript": "~5.4.0",
     "vite": "^5.2.8",
     "vite-plugin-vue-devtools": "^7.0.25",

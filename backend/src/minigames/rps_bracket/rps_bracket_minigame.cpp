@@ -289,6 +289,15 @@ void RPSBracket_MiniGame::process_input(const MiniGamePayloadType *payload, Clie
     }
 }
 
+const Client* RPSBracket_MiniGame::current_opponent(const Client* player) const {
+    for (const RPS_Match& match : matches) {
+        if (match.winner != nullptr || match.player1 == nullptr || match.player2 == nullptr) continue;
+        if (match.player1 == player) return match.player2;
+        if (match.player2 == player) return match.player1;
+    }
+    return nullptr;
+}
+
 void RPSBracket_MiniGame::send_players_update() {
     for (auto match : matches) {
         // also only send when match remaining time is under 10, gives time to show the previous match result

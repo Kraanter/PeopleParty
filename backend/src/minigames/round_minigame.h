@@ -46,6 +46,12 @@ public:
 
     int round_number() const final { return current_round; }
     int max_round_count() const final { return max_rounds; }
+    const char* round_stage_name() const final
+    {
+        // Only meaningful while the rounds run (not during the intro or the final result)
+        if (stage() != MiniGameStage::PLAYING) return nullptr;
+        return round_stage == RoundStage::PLAYING ? "PLAYING" : "ROUND_RESULT";
+    }
 
     // Ranked best-first by ranks_before, in client_id order within a tie. Override only to
     // order players differently within a tie (MemoryMixer).

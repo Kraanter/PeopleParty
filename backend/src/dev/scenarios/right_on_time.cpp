@@ -36,3 +36,33 @@ Scenario right_on_time_basic() {
     s.expected_placements = {{"Ann", 1}, {"Bob", 2}, {"Cat", 3}, {"Dan", 4}};
     return s;
 }
+
+// 16 bots, 3 rounds, each submission 1 s into its round. A missed round costs its whole target
+// (11–16 s), more than any offset here, so the order holds for every seed.
+//   #1       50 ms off every round
+//   #2–12    i·100 ms off, alternating early and late; #7 is 500 off like #6, so they tie
+//   #13, #14 100 ms off but miss round 2: they tie
+//   #15, #16 never submit: they tie last
+Scenario right_on_time_crowd() {
+    Scenario s;
+    s.name = "right_on_time_crowd";
+    s.game = "right_on_time";
+    s.seed = 2026;
+    s.any_seed = true;
+    s.players = crowd_players(16);
+    for (int round : {1, 2, 3}) {
+        for (int player = 0; player < 14; player++) {
+            int off = player == 0 ? 50 : player == 6 ? 500 : player >= 12 ? 100 : 100 * player;
+            if (player >= 12 && round == 2) continue;
+            int sign = player % 2 == 0 ? 1 : -1;
+            s.inputs.push_back({.player = player, .round = round, .at = 1000, .build = right_on_time::stop_at(sign * off)});
+        }
+    }
+    s.expected_placements = {
+        {"WWWWWWWWWWWWWWWW", 1}, {"🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥", 2}, {"Maximilian Jr. 3", 3}, {"Anne-Sophie vd B", 4},
+        {"Jérôme Lefèvre", 5}, {"Zoë 🎉", 6}, {"李小龍", 6}, {"محمد", 8},
+        {"O'Brien", 9}, {"Ål", 10}, {"Bo", 11}, {"Sam", 12},
+        {"Noor", 13}, {"Daan", 13}, {"Lotte", 15}, {"Tim", 15},
+    };
+    return s;
+}

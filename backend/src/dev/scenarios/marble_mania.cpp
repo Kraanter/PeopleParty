@@ -37,3 +37,28 @@ Scenario marble_mania_basic() {
     s.expected_placements = {{"Bob", 1}, {"Cat", 2}, {"Ann", 3}, {"Dan", 4}};
     return s;
 }
+
+// 16 bots. Each slides its marble a different way during the 15 s placement (alternating sides,
+// two speeds, 0.4–1 s) and locks in, staggered from 2 s; #14 slides but never locks, and #15–16 do
+// nothing, so the placement runs its full 15 s.
+Scenario marble_mania_crowd() {
+    Scenario s;
+    s.name = "marble_mania_crowd";
+    s.game = "marble_mania";
+    s.seed = 2026;
+    s.players = crowd_players(16);
+    s.physics = true;
+    for (int player = 0; player < 14; player++) {
+        float speed = (player % 3 == 0 ? 1.0f : 0.5f) * (player % 2 == 0 ? 1.0f : -1.0f);
+        marble_mania::slide(s, player, 300 + 100 * player, 400 + 200 * (player % 4), speed);
+        if (player < 13) s.inputs.push_back({.player = player, .at = 2000 + 400 * player, .build = marble_mania::lock()});
+    }
+    // Recorded with PP_SCENARIO_PRINT=1 (macOS arm64, seed 2026)
+    s.expected_placements = {
+        {"Noor", 1}, {"李小龍", 2}, {"O'Brien", 3}, {"Sam", 4},
+        {"Daan", 5}, {"Anne-Sophie vd B", 6}, {"Maximilian Jr. 3", 7}, {"Ål", 8},
+        {"Bo", 9}, {"WWWWWWWWWWWWWWWW", 10}, {"Zoë 🎉", 11}, {"محمد", 12},
+        {"Lotte", 13}, {"Jérôme Lefèvre", 14}, {"🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥", 15}, {"Tim", 16},
+    };
+    return s;
+}

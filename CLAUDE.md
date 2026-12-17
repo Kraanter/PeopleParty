@@ -16,14 +16,32 @@ read first, and pitfalls:
 1. `create-minigame-schemas` — FlatBuffer `.fbs` files under `schemes/minigamedata/{GameName}/`
 2. `create-minigame-backend` — C++ class under `backend/src/minigames/{game_name}/` (`MiniGame`, or
    `RoundMiniGame<Player>` for a game played in rounds), plus everything else a new game needs: the
-   registry entry, a dev scenario, a row in `backend/tests/minigame-test-cases.h` and a chaos bot
-   case
+   registry entry (`local_only` while it's being built) and a chaos bot case. Its tests — the
+   `_basic` and `_crowd` scenarios and a row in `backend/tests/minigame-test-cases.h` — are
+   required only once the game is finished (`local_only` removed)
 3. `create-minigame-frontend` — Vue components under `frontend/src/components/{gameName}/`
 
 Schemas must be created and built (`npm run build:macos`/`build:nix`/`build:windows`) before the
 backend/frontend skills can reference the generated `GameStateType_`/`GameStateType` enum values.
 `npm run check:minigames` also wants the frontend views, so after the backend step alone it reports
 them missing; that's expected until step 3.
+
+## Bugs you find
+
+`docs/known-bugs.md` lists the known bugs that aren't fixed yet, in the backend and the frontend. A
+session that finds a bug, whether through a test, a scenario, a review or just reading code, handles
+it like this:
+
+- **Small and inside the task:** fix it in the same session, with a test where one fits.
+- **Anything else** (big, risky, outside the task, or it needs the owner's decision): don't fix it
+  on the side. Add an entry to `docs/known-bugs.md` in the format that file describes, in order of
+  harm, and name the bug in your final report to the user.
+- **Never hide a bug in a test or a scenario:** no loosened check, no quiet workaround. If a script
+  has to steer around a listed bug, its comment points at the entry (as `rps_bracket_crowd` does).
+- **Before working on a game or shared code,** check the list for entries about it. A fix removes
+  the entry and does that entry's "When fixed" steps.
+- **A screen failing a frontend visual check** goes in that suite's ledger instead
+  (`frontend/tests/visual/known-issues.json`, from T3 of `docs/test-infrastructure-plan.md`).
 
 ## Architecture
 
@@ -257,6 +275,9 @@ during the grace period.
   discards it). Use `satisfies`, not `defineExpose<MinigameView>(...)`: the generic form narrows
   the exposed type to exactly `MinigameView`, hiding the dev-only `__dev*` hooks that four HostViews
   spread into the same object (`...(import.meta.env.DEV ? { ... } : {})`) for the harness routes
+- `data-view` on `GameManager.vue`'s container (`<camelName>/<Host|Player>`, set once the real view
+  has mounted) is a test contract: the visual suite waits on it. Keep it when touching GameManager
+  (`docs/ui-requirements.md` §5 lists every test hook)
 - **PixiJS — every canvas minigame uses raw `pixi.js` v8 behind the composables in
   `frontend/src/composables/pixi/`** (`useGameCanvas`, `createEntityLayer`, `useSnapshotBuffer`,
   `loadTexture`, all exported from `@/composables/pixi`). All 7 canvas minigames are migrated and
@@ -367,7 +388,8 @@ cmake --build build
 **Watching a scenario live** (dev only; see Testing for what a scenario is): start the backend with
 `PP_SCENARIO=<name>` (e.g. `PP_SCENARIO=launch_party_basic ./build/PeopleParty-Backend` from
 `backend/`; an unknown name prints the list) and open the host page (`npm run dev` in `frontend/`).
-Every hosted party gets the scenario's bots in the lobby and only its game, for 1 round. Press Start
+Every hosted party gets the scenario's bots in the lobby and only its game, for 1 round (a
+`<key>_crowd` scenario fills the lobby with the 16-name crowd roster). Press Start
 to watch the real host views play the script in real time; Start again after the leaderboard replays
 the identical game (the backend logs each play's placements and a frame digest). Phones can't join a
 scenario party, and the replay is only identical while it is the only party on that backend (the
@@ -445,22 +467,33 @@ proxy.
 
 ### Testing
 
-- CI (`.github/workflows/frontend-checks.yml`, on PRs to `main`/`staging`) runs the frontend
+- CI (on PRs to `main`/`staging`): `.github/workflows/frontend-checks.yml` runs the frontend
   `type-check`, `lint:check` and `format:check`, plus `npm run check:minigames` (backend ↔
-  frontend minigame name coupling, `scripts/check-minigame-names.mjs`) — run the same commands
-  locally before pushing
-- Frontend: no automated tests (the unused Cypress scaffolding was removed)
+  frontend minigame name coupling, `scripts/check-minigame-names.mjs`);
+  `.github/workflows/backend-tests.yml` builds and runs the backend `Tests` (Debug, Ubuntu) — run
+  the same commands locally before pushing
+- Frontend: the visual suite (`frontend/tests/visual/`, Playwright, not in CI yet). `npm run
+  test:visual` in `frontend/` records the scenario fixtures (below) from `backend/build`, replays
+  each one through the production build with no backend (a mocked socket on a fake page clock),
+  and screenshots every screen at every device size of `docs/ui-requirements.md` §1 into
+  `frontend/test-results/visual/` (contact sheets, `gallery.html`, `report.md`). Narrow it with
+  `--game <key>`, `--fixture basic|crowd`, `--role host|player`, or reuse fixtures with
+  `--fixtures <dir>`; `--headed --realtime --game <key> --role player:<name>` plays one replay at
+  real speed to watch. It needs `npx playwright install chromium webkit` once, port 4173 free, and
+  the network on its first run (Google Fonts are cached in `node_modules/.cache/pp-visual/`)
 - Backend: a doctest `Tests` binary (`backend/tests/*.cpp`, run `./build/Tests` or
-  `ctest --test-dir build` from `backend/`), not run in CI. Sends are direct and `Client::send` is a no-op without
+  `ctest --test-dir build` from `backend/`; about 10 s), run in CI. Sends are direct and `Client::send` is a no-op without
   a socket, so tests can build parties with socket-less clients; drive timers by calling
   `GameLoop::run_due(now)` with a chosen time (`tests/game-loop-test.cpp`). `tests/test-party.h`
   wraps that: a host-plus-bots party with one minigame enabled, stepped on virtual time
   (`GameLoop::set_test_now`, so input sent between steps happens at that time too) — see
   `tests/game-flow-test.cpp`. `tests/minigame-registry-test.cpp` covers the registry, the settings
   it builds and the queue. `tests/minigame-idle-test.cpp` plays every minigame start to finish
-  with idle players (a new minigame must end on its own), one row per game in
-  `tests/minigame-test-cases.h` (its expected screens; a coverage case fails for a registered game
-  without a row), and
+  with idle players (a new minigame must end on its own, and place every player:
+  `Game::last_result()`), one row per finished game in `tests/minigame-test-cases.h` (its expected
+  screens, and `players_stress`: the idle and removed-player runs again with 32 players, or 0 where
+  the registry's maximum is lower; a coverage case fails for an entry without `local_only` that has
+  no row — a game still being built gets none), and
   `tests/minigame-stage-test.cpp` pins the MiniGame stage machine, `tests/round-minigame-test.cpp`
   the `RoundMiniGame` round loop. `tests/player-removed-test.cpp`
   removes a player mid-game in every minigame (the same rows) — run it on the ASan build after touching a game's
@@ -471,9 +504,12 @@ proxy.
   build arg says otherwise (`docker-compose-dev.yml` passes `Debug`). For races and crashes use the sanitizer
   builds plus the chaos client (Development Workflows above)
 - **Scenarios** (`backend/src/dev/`, Phase 2c): scripted bot players inside the backend play one
-  minigame from a fixed seed, with timed inputs and expected placements — one per minigame in
-  `src/dev/scenarios/` (listed in `scenarios.cpp`), the regression baseline for any change to a
-  game's logic. A `ScenarioInput` is `{player, round, at, build}`: `at` ms after the PLAYING start
+  minigame from a fixed seed, with timed inputs and expected placements — per finished minigame a
+  `<key>_basic` (4 players) and a `<key>_crowd` (`crowd_players(16)`, the name roster of
+  `docs/ui-requirements.md` §2; 12 for HighwayHustle), in its file in `src/dev/scenarios/` (listed
+  in `scenarios.cpp`), the regression baseline for any change to a game's logic. `Scenario::players`
+  are the plain names a person types; the director stores each bot's name browser-encoded
+  (`browser_path_encode`), as a real join does. A `ScenarioInput` is `{player, round, at, build}`: `at` ms after the PLAYING start
   (`round = 0`) or after round N starts (`MiniGame::round_number()`), so an early round end doesn't
   shift later inputs. `build` returns the payload and may read the running game through a public
   accessor for the answer (`correct_guess()`, `is_target_cell()`, …). The `ScenarioDirector` (owned
@@ -486,9 +522,14 @@ proxy.
   holds whatever the seed: inputs read the answers from the game) is also played with 5 other seeds.
   To write one: add the file and
   its table entry, run `PP_SCENARIO_PRINT=1 ./build/Tests -tc=Scenarios -sc=<name>` for the actual
-  placements and an input trace, check they are what the script intends, and paste them in. Watch
-  it live with `PP_SCENARIO` (Development Workflows above). A new minigame gets a scenario too
-  (`scenario-test` fails for a registry entry without one)
+  placements, an input trace and its playability stats (bytes per recipient, the slowest tick),
+  check they are what the script intends, and paste them in. Watch
+  it live with `PP_SCENARIO` (Development Workflows above). A finished minigame gets both scenarios
+  (`scenario-test` fails for an entry without `local_only` that lacks one). Every first run records
+  each client's frames (`src/dev/frame_recorder.h`, hooked into `Party::send_message`):
+  `PP_SCENARIO_RECORD=<dir> ./build/Tests -tc=Scenarios` writes `<dir>/<scenario>.json`, the
+  fixtures the frontend visual suite replays (`docs/test-infrastructure-plan.md`) — regenerated from
+  the current build, never committed
 
 ---
 
@@ -504,7 +545,8 @@ proxy.
 `backend/src/util/globals.h` · outbound message builders
 `backend/src/util/flatbuffer/flatbuffer_message_builder.h/cpp` · shared typedefs
 `backend/src/util/typedefs.h` · `Client*` map order `backend/src/util/client_order.h` ·
-scenarios `backend/src/dev/` (director `scenario_director.h/cpp`, types `scenario.h`, one file per
+scenarios `backend/src/dev/` (director `scenario_director.h/cpp`, types and crowd roster
+`scenario.h`, frame recorder `frame_recorder.h/cpp`, one file per
 game in `scenarios/`) · per-socket data `backend/src/util/socketdata.h` · reconnect
 grace/close codes/heartbeat `backend/src/util/connection.h` · minigame registry (keys, player
 bounds, `local_only`, constructors) `backend/src/minigames/minigame_registry.h/cpp` · minigame
@@ -528,8 +570,10 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
 `schemes/payloadtypes/MiniGamePayloadType.fbs`
 
 **Infra**: nginx `nginx/default.conf` · dev compose `docker-compose-dev.yml` · prod compose
-`docker-compose.yml` · CI `.github/workflows/frontend-checks.yml` · name-coupling check
+`docker-compose.yml` · CI `.github/workflows/frontend-checks.yml`, `backend-tests.yml` · name-coupling check
 `scripts/check-minigame-names.mjs` · chaos client and sanitizer runner `scripts/chaos-client/`
+
+**Open bugs**: `docs/known-bugs.md`
 
 ---
 
@@ -542,7 +586,8 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
   The entry's `key` is the **snake_case backend folder name** (`"shell_shuffle"`), not the
   camelCase name: it's the settings key the host toggles. `npm run check:minigames` checks every
   folder has exactly one entry and that its `make<Class>` is a class from that folder. `Tests`
-  then requires a scenario and a `tests/minigame-test-cases.h` row for every entry
+  then requires a `<key>_basic` and a `<key>_crowd` scenario and a `tests/minigame-test-cases.h`
+  row for every entry without `local_only`
 - Player limits live only in the registry entry (`.min_players`, `.max_players`, defaults 1 and -1
   = no limit), never in the constructor. The host's settings receive them in `FBMiniGameSetting`
   (`min_players`/`max_players`), so the frontend needs no copy

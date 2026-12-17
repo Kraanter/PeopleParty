@@ -34,6 +34,10 @@ public:
     std::string get_camel_case_name() override { return "rpsBracket"; }
     std::string get_description() override { return "Beat All Opponents In A Bracket Style Tournament"; }
     void clients_changed(int client_id, bool joined) override { };
+
+    // For the dev scenarios' bots (src/dev/scenarios): the opponent in `player`'s undecided match
+    // once both players are seated, otherwise nullptr
+    const Client* current_opponent(const Client* player) const;
 protected:
     void on_start() override;
     void on_tick(int delta_time) override;

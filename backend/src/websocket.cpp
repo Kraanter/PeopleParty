@@ -155,6 +155,13 @@ bool is_numeric(const std::string &s) {
   return !s.empty() && std::all_of(s.begin(), s.end(), ::isdigit);
 }
 
+bool parse_room_code(const std::string &room, int &party_id) {
+  // A longer number would make std::stoi throw, and an uncaught exception ends the server
+  if (!is_numeric(room) || room.size() > 6) return false;
+  party_id = std::stoi(room);
+  return true;
+}
+
 // The port to listen on: PP_PORT if set (the test runner gives every backend its own port),
 // otherwise DEFAULT_PORT, which nginx and the compose files expect
 int listen_port() {
@@ -199,14 +206,13 @@ void WebSocket::init() {
                 std::string room = std::string(req->getParameter("room"));
                 std::string name = std::string(req->getParameter("name"));
 
-                if (room == "" || !is_numeric(room) || name == "" ) {
+                int party_id = 0;
+                if (!parse_room_code(room, party_id) || name == "") {
                   res->writeStatus("400");
                   res->write("Invalid parameters");
                   res->end();
                   return;
                 }
-
-                 int party_id = std::stoi(room);
 
                  if(!party_repository.contains(party_id)) {
                      res->writeStatus("400");
@@ -315,14 +321,13 @@ void WebSocket::init() {
                  std::string room = std::string(req->getParameter("room"));
                  std::string token = std::string(req->getParameter("token"));
 
-                 if (!is_numeric(room) || room.size() > 6 || token.empty()) {
+                 int party_id = 0;
+                 if (!parse_room_code(room, party_id) || token.empty()) {
                    res->writeStatus("400");
                    res->write("Invalid parameters");
                    res->end();
                    return;
                  }
-
-                 int party_id = std::stoi(room);
                  Client *match = nullptr;
                  if (party_repository.contains(party_id)) {
                    for (Client *client : party_repository[party_id]->get_clients()) {

@@ -1,0 +1,252 @@
+// The fixtures backend/tests/scenario-test.cpp records (PP_SCENARIO_RECORD, written by
+// backend/src/dev/frame_recorder.cpp): what each replay plays, and where it stops to take screenshots.
+// The screens are stored by name, so nothing here decodes a FlatBuffer.
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Role } from './devices'
+import { visualOptions } from './paths'
+
+export interface FixtureScreen {
+  type: string // MessageType: Host, Join, PartyPrep, MiniGame, Leaderboard, Pause, Connection
+  sub: string // GameStateType for a MiniGame frame, PartyPrepType or LeaderboardType for those
+  state: string // the server's state: PartyPrep, MiniGame or Leaderboard
+  stage: string
+  round_stage: string
+  round: number
+}
+
+// [virtual ms, index into screens, base64 bytes]
+export type FixtureFrame = [number, number, string]
+
+export interface FixtureRecipient {
+  role: Role
+  name: string // as the backend stores it: browser-encoded for a player
+  typed?: string // the plain name a person types into the join form
+  roster_index?: number
+  placement?: number
+  frames: FixtureFrame[]
+}
+
+export interface Fixture {
+  scenario: string
+  game: string // the registry key
+  camel: string // the frontend component folder
+  fixture: 'basic' | 'crowd'
+  local_only: boolean
+  seed: number
+  party_id: number
+  placements: { name: string; placement: number }[]
+  screens: FixtureScreen[]
+  recipients: FixtureRecipient[]
+}
+
+export interface Job {
+  file: string
+  scenario: string
+  game: string
+  fixture: string
+  recipient: number // index into Fixture.recipients
+  role: Role
+  // A file-safe label: host, p0 (basic), p0-longest, p15-last, p8-mid (crowd)
+  label: string
+  name: string // what a reader recognises: HOST or the typed name
+}
+
+export function loadFixture(file: string): Fixture {
+  return JSON.parse(fs.readFileSync(file, 'utf8')) as Fixture
+}
+
+// The recipients a fixture is replayed for (docs/test-infrastructure-plan.md T2, "Recipients"): the
+// host; for basic one player; for crowd the longest name (roster #1), the last place and the middle
+// placement (in an elimination game a player knocked out mid-game, elsewhere mid-table).
+function pickRecipients(fixture: Fixture): { index: number; label: string }[] {
+  const picked = [{ index: fixture.recipients.findIndex((r) => r.role === 'host'), label: 'host' }]
+  const players = fixture.recipients
+    .map((r, index) => ({ r, index }))
+    .filter(({ r }) => r.role === 'player')
+    .sort((a, b) => (a.r.roster_index ?? 0) - (b.r.roster_index ?? 0))
+  if (players.length === 0) return picked
+  const tag = (p: (typeof players)[number], what: string) => ({
+    index: p.index,
+    label: `p${p.r.roster_index ?? 0}${what ? '-' + what : ''}`
+  })
+  if (fixture.fixture !== 'crowd') return [...picked, tag(players[0], '')]
+
+  const chosen = new Set<number>()
+  const take = (p: (typeof players)[number] | undefined, what: string) => {
+    if (!p || chosen.has(p.index)) return
+    chosen.add(p.index)
+    picked.push(tag(p, what))
+  }
+  take(players[0], 'longest')
+  const worst = Math.max(...players.map((p) => p.r.placement ?? 0))
+  take(
+    players.find((p) => (p.r.placement ?? 0) === worst && !chosen.has(p.index)),
+    'last'
+  )
+  const middle = Math.ceil(players.length / 2)
+  const byDistance = players
+    .filter((p) => !chosen.has(p.index))
+    .sort(
+      (a, b) =>
+        Math.abs((a.r.placement ?? 0) - middle) - Math.abs((b.r.placement ?? 0) - middle) ||
+        (a.r.roster_index ?? 0) - (b.r.roster_index ?? 0)
+    )
+  take(byDistance[0], 'mid')
+  return picked
+}
+
+function matchesRole(filter: string, role: Role, recipient: FixtureRecipient): boolean {
+  if (filter === '') return true
+  if (filter === 'host' || filter === 'player') return role === filter
+  if (filter.startsWith('player:')) {
+    const wanted = filter.slice('player:'.length)
+    return role === 'player' && (recipient.typed === wanted || recipient.name === wanted)
+  }
+  throw new Error(`--role must be host, player or player:<name>, not "${filter}"`)
+}
+
+// Every replay of one role, after the run.ts filters. Fixtures of local_only games are skipped: only
+// finished games are tested (docs/ui-requirements.md §2).
+export function listJobs(role: Role): Job[] {
+  const options = visualOptions()
+  if (!fs.existsSync(options.fixturesDir)) return []
+  const jobs: Job[] = []
+  for (const entry of fs.readdirSync(options.fixturesDir).sort()) {
+    if (!entry.endsWith('.json')) continue
+    const file = path.join(options.fixturesDir, entry)
+    const fixture = loadFixture(file)
+    if (fixture.local_only) continue
+    if (options.games.length > 0 && !options.games.includes(fixture.game)) continue
+    if (options.fixture !== '' && fixture.fixture !== options.fixture) continue
+
+    // Realtime watching plays exactly the recipient asked for, even one the suite doesn't pick
+    const picks = options.realtime
+      ? fixture.recipients.map((r, index) => ({
+          index,
+          label: r.role === 'host' ? 'host' : `p${r.roster_index ?? index}`
+        }))
+      : pickRecipients(fixture)
+    for (const { index, label } of picks) {
+      const recipient = fixture.recipients[index]
+      if (recipient.role !== role || !matchesRole(options.role, role, recipient)) continue
+      jobs.push({
+        file,
+        scenario: fixture.scenario,
+        game: fixture.game,
+        fixture: fixture.fixture,
+        recipient: index,
+        role,
+        label,
+        name: recipient.role === 'host' ? 'HOST' : (recipient.typed ?? recipient.name)
+      })
+    }
+  }
+  return options.realtime ? jobs.slice(0, 1) : jobs
+}
+
+// The docs/ui-requirements.md §3 key of a frame's screen, or null for a frame that isn't a screen of
+// its own (the Host/Join ack, Pause, Connection). The lobby's PartyPrep subtypes are data updates of
+// one screen; a MiniGame screen carries its round in a round game. A type a round game sends in both
+// its playing and its round-result stage (ShellShufflePlayer: the cups, then "Correct!") shows two
+// screens, so its round result gets a key of its own: `split` holds those types.
+export function screenKey(
+  role: Role,
+  screen: FixtureScreen,
+  split: Set<string> = new Set()
+): string | null {
+  switch (screen.type) {
+    case 'PartyPrep':
+      return `${role}/lobby`
+    case 'MiniGame': {
+      const round = screen.round > 0 ? `/r${screen.round}` : ''
+      const result =
+        screen.round_stage === 'ROUND_RESULT' && split.has(screen.sub) ? '/round-result' : ''
+      return `${role}/minigame/${screen.sub}${round}${result}`
+    }
+    case 'Leaderboard':
+      return `${role}/leaderboard/${screen.sub}`
+    default:
+      return null
+  }
+}
+
+export interface Checkpoint {
+  key: string
+  afterFrame: number // taken once this frame has been delivered, before the next one
+  at: number // fixture ms when it's taken
+}
+
+export interface CheckpointPlan {
+  checkpoints: Checkpoint[]
+  skipped: { key: string; reason: string }[]
+}
+
+// How long after its last frame a screen is captured, at most: long enough for its entrance animations
+const SETTLE = 1000
+// The last screen of the recording has no next frame to wait for
+const FINAL_SETTLE = 2000
+
+// Where a replay stops to sweep the devices: the last moment of each screen (§3), in round 1 and the
+// last round. A checkpoint follows the last frame of the screen's last run that the app actually
+// shows for a while: frames sent in the same instant as the next screen's first frame are never on
+// screen. The lobby is the exception: a scenario starts its game at t=0, but a real lobby stays up
+// until the host presses Start.
+export function planCheckpoints(fixture: Fixture, recipient: FixtureRecipient): CheckpointPlan {
+  const frames = recipient.frames
+  const shown = frames.map(([, screen]) => fixture.screens[screen])
+  const playing = new Set(shown.filter((s) => s.round_stage === 'PLAYING').map((s) => s.sub))
+  const split = new Set(
+    shown.filter((s) => s.round_stage === 'ROUND_RESULT' && playing.has(s.sub)).map((s) => s.sub)
+  )
+  const keys: (string | null)[] = []
+  let current: string | null = null
+  for (const screen of shown) {
+    current = screenKey(recipient.role, screen, split) ?? current
+    keys.push(current)
+  }
+
+  // The last run (consecutive frames) of each key
+  const lastRun = new Map<string, { first: number; last: number }>()
+  for (let i = 0; i < frames.length; i++) {
+    const key = keys[i]
+    if (key === null) continue
+    const run = lastRun.get(key)
+    if (run && run.last === i - 1) run.last = i
+    else lastRun.set(key, { first: i, last: i })
+  }
+
+  const rounds = shown.filter((s) => s.type === 'MiniGame' && s.round > 0).map((s) => s.round)
+  const checkedRounds = new Set(rounds.length > 0 ? [Math.min(...rounds), Math.max(...rounds)] : [])
+
+  const plan: CheckpointPlan = { checkpoints: [], skipped: [] }
+  for (const [key, run] of lastRun) {
+    const round = /\/r(\d+)(\/|$)/.exec(key)
+    if (round && !checkedRounds.has(Number(round[1]))) continue
+
+    let afterFrame = -1
+    for (let i = run.last; i >= run.first; i--) {
+      if (i === frames.length - 1 || frames[i + 1][0] > frames[i][0]) {
+        afterFrame = i
+        break
+      }
+    }
+    if (afterFrame < 0 && key.endsWith('/lobby')) afterFrame = run.last
+    if (afterFrame < 0) {
+      plan.skipped.push({
+        key,
+        reason:
+          'no checkpoint of its own: another message follows in the same instant, so the page as it stands is captured under that later key'
+      })
+      continue
+    }
+    const t = frames[afterFrame][0]
+    const at =
+      afterFrame === frames.length - 1
+        ? t + FINAL_SETTLE
+        : t + Math.min(frames[afterFrame + 1][0] - t, SETTLE)
+    plan.checkpoints.push({ key, afterFrame, at })
+  }
+  plan.checkpoints.sort((a, b) => a.afterFrame - b.afterFrame)
+  return plan
+}

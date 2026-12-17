@@ -30,7 +30,11 @@ std::vector<std::string> play_idle(const std::string& game, int players, bool hi
         bool back_in_lobby = test.run_until([&] {
             GameState* state = test.state();
             std::string now = screen_of(state);
-            if (now != screens.back()) screens.push_back(now);
+            if (now != screens.back()) {
+                screens.push_back(now);
+                // The minigame just ended: everyone got a placement
+                if (now == "Leaderboard") check_everyone_placed(test, test.players);
+            }
 
             if (hidden_while_playing && now == "PLAYING") {
                 CHECK_EQ(state->countdown.public_time_left(), -1);
@@ -59,6 +63,11 @@ TEST_CASE("Idle minigame") {
         SUBCASE(c.key.c_str()) {
             CHECK_EQ(play_idle(c.key, c.players, c.hidden_while_playing), c.screens);
         }
+        if (c.players_stress > 0) {
+            SUBCASE((c.key + " x" + std::to_string(c.players_stress)).c_str()) {
+                CHECK_EQ(play_idle(c.key, c.players_stress, c.hidden_while_playing), c.screens);
+            }
+        }
     }
 }
 
@@ -66,15 +75,22 @@ TEST_CASE("Idle minigame: rps_bracket with an odd player count (one player gets 
     CHECK_EQ(play_idle("rps_bracket", 3), PLAYED);
 }
 
-// A new minigame adds a row to tests/minigame-test-cases.h, like its scenario (scenario-test.cpp)
-TEST_CASE("Every registered minigame has a test row, and every row a registered minigame") {
+// A finished minigame (no local_only) has a row in tests/minigame-test-cases.h, like its scenarios
+// (scenario-test.cpp). A game still being built needs none.
+TEST_CASE("Every finished minigame has a test row, and every row a registered minigame") {
     std::set<std::string> rows;
     for (const MiniGameTestCase& c : minigame_test_cases()) {
-        CHECK_MESSAGE(find_minigame(c.key) != nullptr, "test row " << c.key << " is not a registered minigame");
+        const MiniGameRegistration* registration = find_minigame(c.key);
+        CHECK_MESSAGE(registration != nullptr, "test row " << c.key << " is not a registered minigame");
         CHECK_MESSAGE(rows.insert(c.key).second, "minigame " << c.key << " has two test rows");
+        if (registration == nullptr) continue;
+        // 32 players wherever the game allows them
+        int stress = registration->local_only || !registration->fits(STRESS_PLAYERS) ? 0 : STRESS_PLAYERS;
+        CHECK_MESSAGE(c.players_stress == stress, "test row " << c.key << " needs .players_stress = " << stress);
     }
     for (const MiniGameRegistration& registration : minigame_registry()) {
+        if (registration.local_only) continue;
         CHECK_MESSAGE(rows.count(registration.key) == 1,
-                      "minigame " << std::string(registration.key) << " has no row in tests/minigame-test-cases.h");
+                      "finished minigame " << std::string(registration.key) << " has no row in tests/minigame-test-cases.h");
     }
 }

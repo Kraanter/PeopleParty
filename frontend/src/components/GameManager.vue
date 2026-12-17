@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { MiniGamePayloadType } from '@/flatbuffers/messageClass'
 import {
+  computed,
   defineAsyncComponent,
   ref,
   watch,
@@ -38,6 +39,13 @@ const getComponent = (name: string) => {
 const gameViewComp = shallowRef(getComponent(gameName.value))
 // LoadingView (no expose) mounts in the same slot, so update may be missing at runtime
 const gameViewRef = ref<Partial<MinigameView> | null>(null)
+
+// Test hook (docs/ui-requirements.md §5): "<camelName>/<Host|Player>" once the minigame's own view
+// has mounted, so the visual suite can wait for it. The ref reaches the inner view through the async
+// wrapper, and only a minigame view exposes update (LoadingView exposes nothing).
+const mountedView = computed(() =>
+  gameViewRef.value?.update && gameName.value ? `${gameName.value}/${componentName}` : undefined
+)
 
 const height = ref(0)
 const width = ref(0)
@@ -92,6 +100,7 @@ watch(
 
     <div
       ref="containerRef"
+      :data-view="mountedView"
       class="backdrop-blur-xl bg-opacity-50 shadow-lg rounded-xl w-full h-[97dvh] overflow-hidden"
     >
       <div

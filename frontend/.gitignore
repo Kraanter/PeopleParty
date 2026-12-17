@@ -25,3 +25,7 @@ coverage
 *.sw?
 
 *.tsbuildinfo
+
+# Playwright visual suite output (tests/visual)
+test-results/
+playwright-report/

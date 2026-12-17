@@ -17,6 +17,8 @@ if(PP_SANITIZER)
         message(FATAL_ERROR "PP_SANITIZER: TSan and ASan can't be combined, use separate build directories")
     endif()
     add_compile_options(-fsanitize=${PP_SANITIZER} -fno-omit-frame-pointer -g)
+    # Tests skip their wall-clock checks (the scenarios' tick time) on these much slower builds
+    add_compile_definitions(PP_SANITIZED=1)
     add_link_options(-fsanitize=${PP_SANITIZER})
     if(PP_SANITIZER MATCHES "address")
         # Lets a baseline run keep going after a report with ASAN_OPTIONS=halt_on_error=0
