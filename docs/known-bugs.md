@@ -209,7 +209,41 @@ it's small and inside the task, otherwise add it here.
 - **When fixed:** re-record `marble_mania_basic` and `marble_mania_crowd` if their placements move.
   Both are `physics` scenarios, recorded on macOS arm64.
 
-## 6. crazy_counting: the host never shows the last submitter
+## 6. right_on_time: the final results call the total "Average" and mislabel "Not pressed"
+
+- **Impact:** low. Everyone sees it at the end of every game, on the host and on every phone, but
+  the placements are right. The "Average" column shows the sum of the three rounds (three times the
+  average). On the host, a round a player missed shows that round's target ("14.0s") instead of
+  "Not pressed", and a perfect stop (0 ms off) would show "Not pressed".
+- **Where:** `backend/src/minigames/right_on_time/right_on_time_mini_game.cpp`, in `on_round_end()`
+  and `send_results()`; `schemes/minigamedata/RightOnTime/RightOnTimeResultPayload.fbs`
+  (`FBRightOnTimeResultPair.average_diff_time`); the Results view of
+  `frontend/src/components/rightOnTime/HostView.vue` and `PlayerView.vue`.
+- **What happens:**
+  - `on_round_end()` sums the absolute diffs into `total_diff`, and `send_results()` sends it in the
+    field `average_diff_time`. Both views print it under "Average".
+  - A missed round gets `diffs[round - 1] = target` (it costs the whole target). The final payload
+    carries only the diffs, not the targets or a "missed" flag.
+  - HostView's Results show "Not pressed" when a round's diff (or the total) is `0`: never for a
+    missed round, and for a stop exactly on the target.
+- **How it was found:** triaging right_on_time's visual-suite ledger entries (the verify-ui skill),
+  on the host sheet of `host/minigame/RightOnTimeResult/r3`: in `right_on_time_basic` Ann is
+  0.1 s off in every round and her "Average" is 0.3s; Dan, who misses round 2, shows "14.0s" there.
+- **How to see it:** `npm run test:visual -- --game right_on_time --fixture basic --role host` in
+  `frontend/`, then open
+  `test-results/visual/sheets/right_on_time_basic/host/host__minigame__RightOnTimeResult__r3.png`;
+  or watch `PP_SCENARIO=right_on_time_basic`.
+- **Fix idea:**
+  - Decide (owner) whether the column is the total, which the ranking uses, or the average. For the
+    total, relabel it "Total" in both views and rename the field `total_diff`; for the average,
+    send `total_diff / 3`, and keep ranking by the total.
+  - Mark a missed round explicitly: a `missed` flag per round in `FBRightOnTimeResultPair` (or the
+    round targets in the payload), and show "Not pressed" from that, never from a diff of `0`.
+- **When fixed:** rebuild the schemas; re-run `right_on_time_basic` and `right_on_time_crowd` (their
+  frame digests change with the payload); re-check the `RightOnTimeResult` sheets of the visual
+  suite, host and players.
+
+## 7. crazy_counting: the host never shows the last submitter
 
 - **Impact:** low. When every player submits before the timer runs out, the host's "Submitted" list
   never gets the last one; the results screen follows at once, so it shows for a moment at most.
@@ -228,7 +262,7 @@ it's small and inside the task, otherwise add it here.
 - **When fixed:** a scenario in which everyone submits (its frame digest pins the last host frame),
   and check the host sheet of `CrazyCountingHostEntities` in the visual suite.
 
-## 7. highway_hustle: start lane read out of bounds above 12 players
+## 8. highway_hustle: start lane read out of bounds above 12 players
 
 - **Impact:** none today. It's a latent bug: the registry caps the game at 12 players
   (`.max_players = 12` in `backend/src/minigames/minigame_registry.cpp`), so it can't trigger. It
@@ -246,7 +280,38 @@ it's small and inside the task, otherwise add it here.
 - **When fixed:** set highway_hustle's `players_stress` in `backend/tests/minigame-test-cases.h` to
   the new cap (or 32), and consider a 16-player `highway_hustle_crowd`.
 
-## 8. visual suite: the spec's H2 wording doesn't match its check
+## 9. visual suite: H3 counts a cut-off name as reachable inside a scroll container that can't scroll
+
+- **Impact:** low. H3 passes some §3 screens on which names are cut off and can't be reached. Each
+  case seen so far also fails H2 on the same screen, so the backlog has those screens, but under
+  the wrong check. A future fix that removes the H2 cause in another way could leave the names
+  unreachable with every check green.
+- **Where:** `frontend/tests/visual/audit.ts`, `scanName`: a name that isn't visible and whole gets
+  the state `scroll` (reachable, rule H3(c)) when **any** clipping ancestor is a scroll container
+  on screen.
+- **What happens:**
+  - right_on_time's round and final results put their rows in an `NScrollbar` without a bounded
+    height. The scroll container grows with its rows, so it never scrolls.
+  - GameManager's `overflow-hidden` box, further out, cuts the rows: at 16 players, 9 to 14 rows
+    are off screen on the host's round and final results and on the player's final results.
+  - `scanName` sees the `NScrollbar` container among the name's clips and counts the name as
+    reachable, though that container isn't what hides it.
+  - The spec's H3(c) says only "inside a scroll container"; it doesn't say the container must be
+    the one that hides the name.
+- **How it was found:** T4's dry run of the `verify-ui` skill: a fresh agent triaging right_on_time
+  found the cut rows on the sheets with H3 green.
+- **How to see it:** `npm run test:visual -- --game right_on_time --fixture crowd` in `frontend/`,
+  then open `test-results/visual/sheets/right_on_time_crowd/host/host__minigame__RightOnTimeRoundResult__r1.png`:
+  H2 is marked, H3 isn't, and the later rows aren't on screen.
+- **Fix idea:** count H3(c) only when the scroll container itself is the clip that hides the name:
+  the name's line box is cut by that container and not by a clip outside it. Prove it with an
+  `audit.spec.ts` case (a name in an unbounded scroll container inside a clipping box must fail).
+  It changes how a §5 check reads the spec, so it needs the owner's approval first. It will add
+  NEW H3 results in right_on_time and possibly other games, to be triaged.
+- **When fixed:** run `--game audit`, then an unfiltered run; record and triage the NEW H3 results
+  (`verify-ui`); note the check change in the current phase row.
+
+## 10. visual suite: the spec's H2 wording doesn't match its check
 
 - **Impact:** none today (latent). The H2 check already uses a corrected rule, so no result is
   wrong. Someone who builds or reviews a check from the spec's text would get results that depend on

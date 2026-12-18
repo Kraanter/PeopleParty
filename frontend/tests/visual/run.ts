@@ -26,7 +26,7 @@ const HELP = `npm run test:visual [-- options]
   --device <id>           the device of a realtime replay (default: macbook for the host,
                           iphone-15 for a player; ids in docs/ui-requirements.md §1)
   --record-ledger         add every NEW failure to tests/visual/known-issues.json, "untriaged"
-                          (the T3 baseline; never for a new game)
+                          (a triage; never for a new game's own screens: the verify-ui skill)
   --prune-ledger          remove FIXED and STALE results from the ledger
   -- <args>               passed on to playwright test
 

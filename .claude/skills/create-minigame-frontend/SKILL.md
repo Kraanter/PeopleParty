@@ -1,6 +1,6 @@
 ---
 name: create-minigame-frontend
-description: "Implement responsive Vue 3 frontend components (HostView + PlayerView) for a new PeopleParty minigame. Use when: creating minigame frontend components, building host/player views, adding a minigame UI, or working on minigame Vue components."
+description: "Implement responsive Vue 3 frontend components (HostView + PlayerView) for a new PeopleParty minigame, to the layout rules of docs/ui-requirements.md, and finish them for the visual suite once the owner calls the game finished. Use when: creating minigame frontend components, building host/player views, adding a minigame UI, working on minigame Vue components, or making a minigame's screens fit phones, laptops and TVs."
 ---
 
 # Create Minigame Frontend
@@ -9,12 +9,94 @@ Implement the Vue 3 + TypeScript frontend components for a new PeopleParty minig
 HostView (big screen) and PlayerView (mobile phone controller), with optional Models, Processor,
 and SpriteMap files.
 
+A game is made in two steps (`create-minigame-backend`, "Two steps: build, then finish"):
+- **Building** (Steps 1–9): the game is `local_only`, and the owner plays it and steers it. It has
+  no scenarios, so the visual suite can't replay it yet.
+- **Finishing** (the section "Finishing" below): only once the owner says the game is finished. Its
+  scenarios become the visual suite's fixtures, and the `verify-ui` skill checks every screen at
+  every device size.
+
+**Build to the layout rules below from the start.** The suite checks them when the game is finished,
+and every failure of the game's own views has to be fixed then.
+
 ## When to Use
 
 - User asks to create minigame frontend components
 - User asks to build host or player views for a game
 - User asks to add a minigame UI / Vue components
 - User asks to wire a minigame into the frontend
+
+## Layout rules (`docs/ui-requirements.md`)
+
+The spec is `docs/ui-requirements.md`: read §1–§5 before designing a screen. These are the rules
+that shape a view, with the check that enforces each one (§5).
+
+**The sizes** (§1, each measured as the area the browser shows with its bars visible):
+
+| Context | From | To |
+|---|---|---|
+| Player, phone portrait | `zoomed-320` 320×530, `iphone-se` 375×548 (the shortest iPhone) | `galaxy-a55` 480×912 |
+| Player, tablet and desktop joiner | `ipad` 656×944, `win-laptop` 1536×731, `macbook` 1470×765 | The app shell puts the view in a column of at most 480 px (F phase) |
+| Host | `old-laptop` 1366×635, `proj-4x3` 1024×768, `tv-720` | `tv-1080` (the primary host), `tv-4k` 3840×2160, `ultrawide` 2560×947 |
+
+The party is **16 players** (12 for a game whose maximum is 12). Names are up to 16 characters, and
+the crowd roster covers the worst cases: 16 `W`s, 16 emoji, accents, CJK, right-to-left text.
+
+**The host view:**
+- **It fits its box at every host size (H1, H2).** The view lives in `GameManager.vue`'s box (`h-[97dvh]`
+  under the header, `overflow-hidden`). Content taller than that box is cut off without a scroll.
+  That's the most common failure today, so lay out the view to the box's `height` prop, or let it
+  shrink (flex/grid with `min-h-0`), and never assume 1080 px.
+- **A list of players must fit 16 at `old-laptop`, or show the first N plus a "+M more" element**
+  that carries `data-overflow-count="M"` (§3, H3). Nobody scrolls a TV: a host list in a scroll
+  container is a warning (S6).
+  - Auto-scroll is the owner's preferred pattern for long host lists, but it's a shared component
+    the F phases build (`data-auto-scroll`). Don't hand-roll one.
+- **Text scales with the screen.**
+  - Body text is at least 16 px at `tv-1080` (S3), and names and results are at least 24 px there
+    (the rubric).
+  - The main heading must not have the same px size at `tv-720` and at `tv-4k` (S4).
+  - The content covers at least 30 % of a `tv-4k` screen (S7).
+  - Size from the `width`/`height` props or `clamp()` with `vw` or `vmin`, not fixed px or rem alone.
+
+**The player view:**
+- **Every screen fits the visible viewport down to 320×530 (H1, H2).** A list may scroll
+  (`NScrollbar`); a game control may not.
+- **Every enabled control is on screen and not covered** at every phone size, without scrolling (H4).
+  Touch targets are at least 44×44 px (S1), and text is at least 12 px (S2).
+- **Heights never come from `vh` or `lvh`**, so no `h-screen` or `min-h-screen` (H9). On a phone,
+  `100vh` is the height with the browser bars hidden, so the bottom of the layout sits behind them.
+  Use `h-full` inside GameManager, or `dvh`/`svh`/`calc(var(--vh, 1vh) * 100)` if a view needs the
+  viewport itself.
+
+**Names, everywhere:**
+- **A name is shown whole, or truncated with an ellipsis (H2, H3).** It's never clipped mid-glyph,
+  never pushes its row wider, and never wraps onto a line that isn't reserved for it.
+- **Use Tailwind's `truncate`** (overflow hidden, `text-overflow: ellipsis`, no wrap) on the name's
+  own box, with `min-w-0` on its flex or grid parent.
+  - `overflow-hidden` without the ellipsis cuts silently (H2);
+  - `overflow-ellipsis` alone does nothing.
+- **Decode every name** with `decodeURI(x.name() || '')`. Compare "is this row me?" on the decoded
+  name.
+
+**The screens that must account for every player (§3, H3):** the round results, the final results, a
+"submitted" list, team rosters.
+- Every player's name on them must be visible (or ellipsized), in a scroll container, or counted by a
+  `data-overflow-count` element.
+- **A canvas that draws names** on such a screen exposes them on its container:
+  `data-rendered-names` (a JSON list of the names drawn) and `data-hidden-count` (how many aren't
+  drawn). Without that hook, H3 fails with "no hook".
+
+**Not a view's job (F-global):**
+- the rotate overlay for landscape phones (H6);
+- the 480 px phone column (H7);
+- the safe-area padding for the gesture bar and the iPhone status bar (H8);
+- App.vue's `h-screen` (H9).
+
+Every game fails these today. A view doesn't work around them with its own column or safe-area
+padding: the app shell gets them once, in the F phases.
+
+No `console.error` and no uncaught exception, ever (H5).
 
 ## Procedure
 
@@ -194,7 +276,7 @@ Rules:
 ### Step 6 — Implement HostView (Big Screen)
 
 This is the **most critical component for visual quality**. The host view displays on screens
-ranging from 13" laptops to 65" TVs.
+ranging from a 1366×635 laptop window to a 4K TV: follow the host rules in "Layout rules" above.
 
 #### Component Structure
 
@@ -478,7 +560,8 @@ For multi-round games, add `RoundPrep` and `RoundResult` states between `Introdu
 
 ### Step 7 — Implement PlayerView (Mobile Phone)
 
-The player view is rendered on mobile phones (320–430px wide). Design mobile-first.
+The player view is rendered on phones from 320×530 to 480×912 (and in a 480 px column on tablets
+and computers). Design mobile-first, to the player rules in "Layout rules" above.
 
 #### Component Structure
 
@@ -633,13 +716,16 @@ const sendPlayerInput = (/* action params */) => {
 
 - **Buttons**: minimum 44x44px touch target (use `p-4` or larger, `text-2xl`+)
 - **Layout**: use `flex flex-col` to stack elements vertically; avoid horizontal scrolling
-- **Viewport**: the app uses `calc(var(--vh, 1vh) * 100)` for iOS Safari — use `h-full` /
-  `h-screen`
+- **Viewport**: fill the space GameManager gives the view with `h-full`. Never `h-screen`,
+  `min-h-screen`, `vh` or `lvh` (H9); if a view needs the viewport's own height, use `dvh` or
+  `calc(var(--vh, 1vh) * 100)`
+- **Fit**: every screen fits 320×530 with its controls on screen without scrolling (H4); only a list
+  may scroll
 - **Text**: minimum `text-lg` for body text, `text-2xl`+ for important info, `text-4xl`+ for
   prominent results
 - **Joystick**: center with flex, give ample margin (`m-12` or `style="margin: 50px"`)
 - **Results**: show personal result prominently (large placement number), with scrollable list
-  via `NScrollbar`
+  via `NScrollbar`; names in the list `truncate`d
 - **Introduction**: use `TimeComponent` and description text, centered with
   `flex flex-col justify-center items-center`
 
@@ -717,9 +803,10 @@ This means:
 - No registration, no import, no edit to `GameManager.vue` — it's automatic via
   `defineAsyncComponent` and dynamic `import()`
 
-### Step 9 — Verify
+### Step 9 — Verify (the build step)
 
-After implementation, verify:
+The game is still `local_only`, so the visual suite has no fixtures for it. After implementing,
+verify:
 
 1. **Directory name** matches `get_camel_case_name()` from backend exactly (camelCase)
 2. **Files** are named `HostView.vue` and `PlayerView.vue` exactly
@@ -738,6 +825,36 @@ After implementation, verify:
     no hardcoded pixel values
 11. **Player view is mobile-friendly** — check touch targets, vertical layout, no horizontal
     scroll
+12. **The layout rules** (above) hold by construction:
+    - no `h-screen`/`vh`;
+    - every name `truncate`d or given room for 16 characters;
+    - host player lists that fit 16 or carry a "+M more";
+    - canvas names exposed through `data-rendered-names`;
+    - controls that fit 320×530.
+13. `npm run type-check`, `npm run lint:check` and `npm run format:check` pass in `frontend/`
+14. For a canvas game, the matching dev harness route (`CLAUDE.md`, "PixiJS dev harnesses") still
+    renders, if the game has one
+
+The owner then plays the game on real phones and a host screen. It stays `local_only` until they
+say it's finished.
+
+## Finishing (when the owner says the game is finished)
+
+Finishing is one session, driven by `create-minigame-backend` Part 2 (Steps 12–18). The frontend's
+part:
+
+1. **The §3 screens** (Step 16 there): the game's row in `docs/ui-requirements.md` §3 and its
+   `H3_SCREENS` rows in `frontend/tests/visual/screens.ts`.
+   - Each of those screens must account for every player.
+   - A canvas that draws names there gets its `data-rendered-names` and `data-hidden-count` hook.
+2. **The visual suite:** follow the **`verify-ui` skill** with
+   `npm run test:visual -- --game {key}`. It replays the `basic` (4 players) and `crowd` (16)
+   scenarios for the host and three crowd players, at every device size.
+   - **Every hard failure of the game's own views is fixed in the views.** A new game's own screens
+     never get ledger entries.
+   - Only the shared causes listed in that skill do, with the note the other games carry.
+3. **The rubric:** review every contact sheet of the game with the spec's rubric (§6), and report
+   what you find to the owner.
 
 ## Quick Reference — Code Style
 
@@ -808,5 +925,13 @@ After implementation, verify:
   — it is never auto-stopped, so an idle scene will keep rendering every frame forever
 - **Duplicate keys in one `createEntityLayer.sync()` call** — silently dropped with a
   `console.warn`, not merged; make sure your entity list has unique keys before calling `sync()`
+- **`h-screen`/`min-h-screen`/`vh` heights in a player view** — the page then sits under the
+  phone's browser bars (H9); use `h-full`, or `dvh`/`--vh`
+- **A host list sized for 4 players** — the crowd fixture has 16 (and 16-character names): fit
+  them at `old-laptop`, or show "+M more" with `data-overflow-count` (H1/H2/H3)
+- **`overflow-hidden` on a name without `truncate`** — the name is cut mid-glyph without an
+  ellipsis (H2); `overflow-ellipsis` without `overflow-hidden` does nothing
+- **A canvas that draws player names without `data-rendered-names`** on a §3 screen — H3 can't
+  check it and fails with "no hook"
 - **Forgetting Naive UI exists** — for non-canvas result/settings screens, check whether `NCard`/
   `NScrollbar`/etc. already covers what you're about to hand-roll in Tailwind

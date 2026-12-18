@@ -320,6 +320,17 @@ function reportMarkdown(records: ReplayRecord[], sheets: Sheet[], evaluation: Ev
     )
   }
 
+  // Known failures whose entry still waits for its triage note (after --record-ledger)
+  const untriagedFailures = known.filter((f) => f.note === UNTRIAGED)
+  if (untriagedFailures.length > 0) {
+    lines.push(
+      '',
+      '## Untriaged ledger entries (give each a note: the verify-ui skill)',
+      '',
+      ...capped(untriagedFailures.map(failureLine))
+    )
+  }
+
   // Failures by cause: the check and an offender's path, across every fixture
   const causes = new Map<
     string,

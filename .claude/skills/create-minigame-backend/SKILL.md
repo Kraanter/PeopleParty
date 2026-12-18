@@ -1,6 +1,6 @@
 ---
 name: create-minigame-backend
-description: "Implement the C++ backend for a new PeopleParty minigame: the MiniGame or RoundMiniGame<Player> class (fixed rounds or elimination), its tick, countdown and sends, the minigame registry entry, a dev scenario, the test row and the chaos bot. Use when: creating minigame backend code, implementing game logic in C++, adding a new game to the backend, registering a minigame, or working on backend minigame lifecycle/rounds/timers/physics."
+description: "Implement the C++ backend for a new PeopleParty minigame: the MiniGame or RoundMiniGame<Player> class (fixed rounds or elimination), its tick, countdown and sends, the minigame registry entry (local_only while it's built) and the chaos bot; and, once the owner calls the game finished, finish it: the basic and crowd scenarios, the test row, the screens rows and the visual checks. Use when: creating minigame backend code, implementing game logic in C++, adding a new game to the backend, registering a minigame, finishing a minigame (removing local_only, writing its scenarios and tests), or working on backend minigame lifecycle/rounds/timers/physics."
 ---
 
 # Create Minigame Backend
@@ -14,24 +14,40 @@ Implement the C++ backend of a new PeopleParty minigame on the shared infrastruc
 A minigame writes only its gameplay. It has no timers, threads, intro, pause or result-screen code of
 its own.
 
-## Definition of done
+## Two steps: build, then finish
 
-A new minigame `{key}` (snake_case, e.g. `number_hunt`) is done when all of these exist and pass:
+**Only finished games are tested** (owner decision). While a game is being built, the owner plays it
+and steers it a lot, so tests written then would keep changing. A game is therefore made in two
+separate steps, usually in separate sessions:
+
+| Step | When | What | It stays |
+|---|---|---|---|
+| **Part 1: Build** (Steps 0–11) | The owner asks for a new game | The game, its registry line and its chaos bot (the schemas skill comes before, the frontend skill after) | `local_only`: listed only for a host on localhost. **No scenario, no test row, no visual run** |
+| **Part 2: Finish** (Steps 12–18) | **Only when the owner says the game is finished**, after playing it on real phones | Remove `local_only`; the `_basic` and `_crowd` scenarios, the test row, the screens rows; then the `verify-ui` skill | Tested from then on |
+
+**Part 1 is done** for a new minigame `{key}` (snake_case, e.g. `number_hunt`) when all of these
+exist and pass:
 
 | # | What | Where |
 |---|------|-------|
 | 1 | The game class (`.h` + `.cpp`, more files if needed) | `backend/src/minigames/{key}/` |
-| 2 | One registry line plus its `#include` | `backend/src/minigames/minigame_registry.cpp` |
-| 3 | A scenario: file, declaration, table entry | `backend/src/dev/scenarios/{key}.cpp`, `scenarios.h`, `scenarios.cpp` |
-| 4 | One test row | `backend/tests/minigame-test-cases.h` |
-| 5 | A chaos bot case (random valid phone input) | `scripts/chaos-client/bots.mts` |
-| 6 | Configure + build + `./build/Tests` green, `npm run chaos -- --game {key}` reaches the leaderboard | — |
+| 2 | One registry line with `.local_only = true`, plus its `#include` | `backend/src/minigames/minigame_registry.cpp` |
+| 3 | A chaos bot case (random valid phone input) | `scripts/chaos-client/bots.mts` |
+| 4 | Configure + build + `./build/Tests` green, `npm run chaos -- --game {key}` reaches the leaderboard | — |
 
-Tests enforce 2–4: `scenario-test` fails for a registered game without a scenario, and
-`minigame-idle-test` fails for one without a test row. `npm run check:minigames` checks 1–2 against
-the folder names, and also wants the frontend views. Its errors about missing
-`frontend/src/components/{camelName}/HostView.vue`/`PlayerView.vue` are **expected** until the
-`create-minigame-frontend` skill has run.
+`npm run check:minigames` checks 1–2 against the folder names, and also wants the frontend views. Its
+errors about missing `frontend/src/components/{camelName}/HostView.vue`/`PlayerView.vue` are
+**expected** until the `create-minigame-frontend` skill has run.
+
+**Tests ask for the scenarios and the row only once a game is finished:**
+- `scenario-test` fails for an entry **without** `local_only` that lacks its `_basic` or `_crowd`
+  scenario;
+- `minigame-idle-test` fails for one that lacks its test row.
+
+A `local_only` game needs neither. Unscrambled's scenario and row predate this rule; they stay while
+they pass.
+
+# Part 1 — Build the game
 
 ## Step 0 — Design questions
 
@@ -57,10 +73,9 @@ the game design.
 7. **Screens:** what does the host screen show, and what does each phone show, in each phase? What
    goes on the round result and on the final result?
 8. **Durations:** the round result (5 s default) and the final result (5 s default).
-9. **Unfinished?** Then `local_only = true` in the registry while it's being built: it's listed only
-   for a host on localhost. Tests, scenarios and the chaos client (which connects through
-   `localhost`) still play it. Remove the flag once the frontend is done and the game has been played
-   on a real host screen with phones.
+9. **A new game is always `local_only = true`** in the registry while it's being built: it's listed
+   only for a host on localhost, and the chaos client (which connects through `localhost`) still
+   plays it. The flag comes off in Part 2, and only when the owner says the game is finished.
 
 The schemas follow from 4 and 7. Create them first with the `create-minigame-schemas` skill.
 
@@ -121,8 +136,9 @@ Read these in full; they are short:
 - `backend/src/util/ranking.h` (`rank_by`), `backend/src/util/random.h` (`pp::`) and
   `backend/src/util/client_order.h` (`ClientIdLess`)
 - `backend/src/minigames/minigame_registry.cpp`
-- `backend/src/dev/scenario.h` and one scenario in `backend/src/dev/scenarios/`, best your reference
-  game's
+
+A public accessor a scenario bot could read for the answer (`current_target()`,
+`correct_guess()`) is cheap to add now; the scenarios themselves come in Part 2.
 
 ## Step 4 — Files and naming
 
@@ -259,7 +275,7 @@ public:
     std::string get_display_name() override { return "Game Name"; }
     std::string get_camel_case_name() override { return "{camelName}"; }
     std::string get_description() override { return "One line shown on the intro screen."; }
-    // For the dev scenario: the answer a bot reads (Step 8)
+    // For the dev scenarios: the answer a bot reads (Step 13)
     int current_secret() const;
 protected:
     void on_round_start(int round) override;
@@ -502,8 +518,8 @@ Only `marble_mania` and `teambased_pong` use Box2D. Follow their patterns:
 - a `b2ContactListener` subclass for collisions (`PongContactListener`);
 - `bodyDef.bullet = true` for fast objects.
 
-Box2D game outcomes aren't identical across platforms, so the scenario sets `physics = true`
-(Step 10).
+Box2D game outcomes aren't identical across platforms, so its scenarios set `physics = true` when
+the game is finished (Step 13).
 
 ## Step 9 — Register the minigame
 
@@ -513,11 +529,10 @@ header include at the top. That file is the only one that includes minigame head
 ```cpp
 #include "{key}/{key}_mini_game.h"
 ...
-        {.key = "{key}", .create = make<{GameName}_MiniGame>},
-        // other player limits (defaults: min 1, max -1 = no limit; counts exclude the host):
-        {.key = "{key}", .min_players = 2, .max_players = 12, .create = make<{GameName}_MiniGame>},
-        // unfinished: listed only for a host on localhost
+        // a new game: listed only for a host on localhost until the owner calls it finished (Step 12)
         {.key = "{key}", .local_only = true, .create = make<{GameName}_MiniGame>},
+        // with player limits (defaults: min 1, max -1 = no limit; counts exclude the host):
+        {.key = "{key}", .min_players = 2, .max_players = 12, .local_only = true, .create = make<{GameName}_MiniGame>},
 ```
 
 - The `key` is the **snake_case folder name**, not the camelCase name.
@@ -529,7 +544,96 @@ header include at the top. That file is the only one that includes minigame head
   is never built.
 - Nothing else registers a game: `game.cpp`, `game.h` and `main.cpp` don't mention minigames.
 
-## Step 10 — Write the scenario
+## Step 10 — Chaos bot
+
+`scripts/chaos-client/bots.mts` answers each phone payload with random **valid** input; the sanitizer
+sweeps use it.
+- Import your player payload and input payload from `../../frontend/src/flatbuffers/messageClass.js`.
+- Add a `case GameStateType.{GameName}Player:` to `onMiniGame`. Read the payload with
+  `mg.gamestatepayload(new {GameName}PlayerPayload())`.
+- Send with `this.once(key, delayMs, GameStateType.{GameName}PlayerInput, (b) => {GameName}PlayerInputPayload.create{GameName}PlayerInputPayload(b, ...))`.
+  Use one key per round, e.g. `` `nh-${mg.round()}` ``. For streams, use `this.input(...)` with
+  `this.throttled(ms)`.
+- Use `this.between(min, max)`, `this.int(n)` and `this.chance(p)` for randomness. Skip sending when
+  the payload says the player is eliminated or has already answered.
+
+Run it against a running backend:
+```bash
+cd backend && ./build/PeopleParty-Backend          # terminal 1
+npm run chaos -- --game {key} --players 4 --loops 2  # terminal 2, repo root
+```
+The sanitizer sweep (`scripts/chaos-client/sanitizer-run.sh`) picks up every registered game by
+itself.
+
+## Step 11 — Build checklist and handover
+
+**A smoke test, optional and never committed:** the idle and removed-player runs can play a game
+that has no row.
+1. Add `{.key = "{key}"},` to `tests/minigame-test-cases.h` locally.
+2. Run `cmake -S . -B build && cmake --build build && ./build/Tests -tc="Idle minigame,Removed player" -sc={key}`.
+3. Take the row out again before the session ends.
+
+The chaos client needs no row.
+
+**Checklist:**
+- [ ] The base class matches the design: `RoundMiniGame` for anything with rounds; the config is set
+      in the constructor.
+- [ ] Every hidden phase uses `countdown.start_hidden`, and no payload field leaks its length or a
+      secret value before its reveal.
+- [ ] There's no timer object, thread, sleep, `std::rand`/`std::shuffle`/distribution or
+      `std::chrono` in the game.
+- [ ] Every `Client*`-keyed map has `ClientIdLess`; there's no `players[from]` and no
+      `client_repository[...]`.
+- [ ] Every send goes through `send<T>`, and strings and vectors are built before their table.
+- [ ] `clients_changed` is implemented for a `MiniGame`; an override in a round game calls the base.
+- [ ] The registry line and include are in, alphabetical, with a snake_case key and
+      `.local_only = true`; the bounds are only there.
+- [ ] **No** scenario and **no** test row for the game (they come in Part 2).
+- [ ] The chaos bot case is in `bots.mts`.
+- [ ] `cmake -S . -B build && cmake --build build && ./build/Tests` is green.
+- [ ] `npm run chaos -- --game {key}` reaches the leaderboard.
+- [ ] `npm run check:minigames` shows no backend errors. Missing frontend views are expected until
+      the frontend skill runs.
+
+Then hand over to the `create-minigame-frontend` skill. Tell it:
+- the camelCase name;
+- the payloads each screen receives, and when;
+- which phases have a public timer, and which values stay neutral until their reveal;
+- that the game reads the wrapper's `round`/`max_rounds`, if it's a round game.
+
+The frontend step also adds the logo `frontend/public/assets/games/{camelName}/{camelName}Logo.svg`
+(`check:minigames` warns until it exists).
+
+**The game stays `local_only`.** The owner plays it on a real host screen with phones and steers it.
+Part 2 starts only when the owner says it's finished.
+
+---
+
+# Part 2 — Finish the game
+
+Do this **only when the owner says the game is finished.** Do the steps in order, in one session.
+
+**What they write:**
+- the game's regression baseline: the scenarios and the idle and removed-player rows;
+- its many-player checks: the crowd scenario and the 32-player stress runs;
+- the input to the visual suite: the scenarios' recorded frames are its fixtures.
+
+**Before you start, read:**
+- `docs/ui-requirements.md` §2–§5;
+- `docs/known-bugs.md`;
+- `backend/src/dev/scenario.h`;
+- the scenarios of your reference game in `backend/src/dev/scenarios/`.
+
+## Step 12 — Remove `local_only`
+
+Delete `.local_only = true` from the registry line.
+
+**What that switches on:**
+- the game is listed for every host;
+- `Tests` now demands its two scenarios and its test row, and fails until Steps 13–15 are in;
+- the visual suite replays it.
+
+## Step 13 — The basic scenario
 
 A scenario is scripted bots inside the backend playing your game from a fixed seed, with timed
 inputs and expected placements. It is the game's regression test. It runs headless in `Tests` and
@@ -577,7 +681,12 @@ Scenario {key}_basic() {
 
 2. Declare `Scenario {key}_basic();` in `backend/src/dev/scenarios/scenarios.h`, and add
    `{key}_basic(),` to the table in `scenarios.cpp`. Both lists are alphabetical.
-3. **The rules for inputs:**
+3. **The names:**
+   - `s.players` are the names as a person types them; the expected placements use the same plain
+     names.
+   - The director gives each bot its name in the form the join path stores (`browser_path_encode`:
+     spaces and non-ASCII percent-encoded), as a real join does.
+4. **The rules for inputs:**
    - **What fails the test:**
      - an input that falls due while the **minigame stage** isn't PLAYING (the intro, a linger or the
        result screen);
@@ -610,99 +719,180 @@ Scenario {key}_basic() {
      for (int at = 3000; at <= 8000; at += 1000)
          s.inputs.push_back({.player = 0, .round = 1, .at = at, .build = {key}::press(), .times = when_showing(1)});
      ```
-4. **Record and check:**
+   - **The visual suite** checks a player's playing screen just before that player's first input in
+     round 1 and the last round (`…/before-input`): the screen with its controls. That needs a
+     playing frame before the input, so don't time a first input at the very start of a round
+     (`.at = 0`). A missed one is listed under "Screens without a checkpoint" in the report.
+5. **Record and check:**
    ```bash
    cd backend && cmake -S . -B build && cmake --build build --target Tests
    PP_SCENARIO_PRINT=1 ./build/Tests -tc=Scenarios -sc={key}_basic
    ```
-   This prints the actual placements (paste-ready) and an input trace. **Check that they are what the
-   script intends before pasting them.** If the game isn't `any_seed`, note "Recorded with
-   PP_SCENARIO_PRINT=1 (macOS arm64, seed 2026)" above the line. Box2D games set `s.physics = true`:
-   their placements are checked only on macOS arm64, where they were recorded.
-5. **Watch it live:**
+   This prints the actual placements (paste-ready), an input trace and the playability stats (Step
+   14). **Check that they are what the script intends before pasting them.**
+   - If the game isn't `any_seed`, note "Recorded with PP_SCENARIO_PRINT=1 (macOS arm64, seed 2026)"
+     above the line.
+   - Box2D games set `s.physics = true`: their placements are checked only on macOS arm64, where they
+     were recorded.
+6. **Watch it live:**
    - run `PP_SCENARIO={key}_basic ./build/PeopleParty-Backend` from `backend/`;
    - run `npm run dev` in `frontend/` and open the host page;
    - press Start. The real host views play the script, and Start again replays it identically.
 
-## Step 11 — Tests
+## Step 14 — The crowd scenario
+
+`{key}_crowd` plays the crowd roster of `docs/ui-requirements.md` §2: 16 names covering the worst
+cases the name policy allows (16 `W`s, 16 emoji, accents, CJK, right-to-left, an apostrophe). It's
+the many-player regression test, and the fixture on which the screens must still look good.
+
+**Its rules:**
+- **The players** are `crowd_players(16)`, or `crowd_players(max_players)` when the registry's
+  maximum is lower (`backend/src/dev/scenario.h`). The coverage case checks the exact list.
+- **Write the inputs as loops** over players and rounds, with a comment that sorts the players into
+  groups and says why the order holds. Ties are fine.
+- **Spread the placements.** The visual suite replays the host plus three crowd players:
+  - `p0-longest`: roster #1, `WWWWWWWWWWWWWWWW`;
+  - the last place;
+  - the middle placement.
+
+  So make the last place and the middle real, distinct outcomes. In an elimination game, knock
+  players out across the rounds, not all in round 1, so the middle player is someone knocked out
+  mid-game.
+- **The expected placements** use the plain roster names: paste them as `PP_SCENARIO_PRINT=1` prints
+  them, emoji and all.
+
+```cpp
+// 16 bots, 3 rounds, each answer 1 s into its round. #1 is closest every round; #2–12 are i·100 ms
+// off; #13 and #14 miss round 2 and tie; #15 and #16 never answer and tie last.
+Scenario {key}_crowd() {
+    Scenario s;
+    s.name = "{key}_crowd";
+    s.game = "{key}";
+    s.seed = 2026;
+    s.any_seed = true;
+    s.players = crowd_players(16);
+    for (int round : {1, 2, 3}) {
+        for (int player = 0; player < 14; player++) {
+            if (player >= 12 && round == 2) continue;
+            int off = player == 0 ? 50 : player >= 12 ? 100 : 100 * player;
+            s.inputs.push_back({.player = player, .round = round, .at = 1000, .build = {key}::guess(off)});
+        }
+    }
+    s.expected_placements = {
+        {"WWWWWWWWWWWWWWWW", 1}, {"🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥", 2}, /* … as printed … */ {"Lotte", 15}, {"Tim", 15},
+    };
+    return s;
+}
+```
+
+`right_on_time_crowd` (`backend/src/dev/scenarios/right_on_time.cpp`) is a real one to copy from.
+Declare it in `scenarios.h` and add it to `scenarios.cpp`.
+
+**Record it** with `PP_SCENARIO_PRINT=1 ./build/Tests -tc=Scenarios -sc={key}_crowd`, and check the
+placements and the trace as in Step 13.
+
+**Check the playability stats it prints.** `tests/scenario-test.cpp` asserts the spec §7 budgets for
+every recipient:
+
+| Role | Largest frame | Most bytes in any 1 s |
+|---|---|---|
+| Host | 8 000 B | 48 000 B |
+| Player | 2 000 B | 8 000 B |
+
+The slowest tick must also stay under the state's tick interval.
+
+**Over budget?** Send less: send a list when it changes, not every tick, and only to the clients
+that show it. An exception (`PLAYER_PEAK_EXCEPTIONS`) needs the owner, a spec §7 line and a
+`docs/known-bugs.md` entry, as `teambased_pong` has.
+
+**Watch it** with `PP_SCENARIO={key}_crowd`: the lobby fills with the 16 roster names.
+
+## Step 15 — The test row
 
 1. Add a row to `backend/tests/minigame-test-cases.h`, alphabetically:
    ```cpp
    {.key = "{key}"},                                   // ends with end_game()
    {.key = "{key}", .screens = PLAYED_WITH_LINGER},    // ends with end_game(linger > 0)
    {.key = "{key}", .hidden_while_playing = true},     // the countdown is hidden throughout PLAYING
+   {.key = "{key}", .players_stress = 0},              // the registry's max_players is below 32
    ```
-   `minigame-idle-test` plays the game start to finish with players who never send input. **The game
-   must end on its own.** `player-removed-test` removes a player 1 s into PLAYING. Both check that
-   nothing leaks.
+   **What the runs check:**
+   - `minigame-idle-test` plays the game start to finish with players who never send input. **The
+     game must end on its own** and place every player.
+   - `player-removed-test` removes a player 1 s into PLAYING.
+   - Both check that nothing leaks.
+   - Both run again with `players_stress` players: 32 by default, the "must work" size of spec §2.
+
+   **A game that fails at 32:** a small fix in the game, or a `docs/known-bugs.md` entry. Never lower
+   the registry's cap or `players_stress` to dodge it.
 2. Build and run. CMake globs sources **at configure time**, so re-configure after adding files:
    ```bash
    cd backend
    cmake -S . -B build && cmake --build build
    ./build/Tests                                 # everything
-   ./build/Tests -tc="Idle minigame,Removed player" -sc={key}
+   ./build/Tests -tc="Idle minigame,Removed player" -sc={key}*
    ```
-3. After touching player bookkeeping, also run the suite on the ASan build: configure `build-asan`
-   with `-DPP_SANITIZER=address,undefined` (see `CLAUDE.md`), then `./build-asan/Tests`.
+3. Run the suite on the ASan build too: configure `build-asan` with
+   `-DPP_SANITIZER=address,undefined` (see `CLAUDE.md`), then `./build-asan/Tests`. The crowd and
+   stress runs are where bookkeeping bugs show.
 
-## Step 12 — Chaos bot
+## Step 16 — The screens that must account for every player
 
-`scripts/chaos-client/bots.mts` answers each phone payload with random **valid** input; the sanitizer
-sweeps use it.
-- Import your player payload and input payload from `../../frontend/src/flatbuffers/messageClass.js`.
-- Add a `case GameStateType.{GameName}Player:` to `onMiniGame`. Read the payload with
-  `mg.gamestatepayload(new {GameName}PlayerPayload())`.
-- Send with `this.once(key, delayMs, GameStateType.{GameName}PlayerInput, (b) => {GameName}PlayerInputPayload.create{GameName}PlayerInputPayload(b, ...))`.
-  Use one key per round, e.g. `` `nh-${mg.round()}` ``. For streams, use `this.input(...)` with
-  `this.throttled(ms)`.
-- Use `this.between(min, max)`, `this.int(n)` and `this.chance(p)` for randomness. Skip sending when
-  the payload says the player is eliminated or has already answered.
+Some screens must show, or make reachable, every player in the party (spec §3, rule H3): the round
+result, the final results, a "submitted" list, a team roster.
 
-Run it against a running backend:
+1. **The spec:** add the game's row to the table "Screens that must account for every player" in
+   `docs/ui-requirements.md` §3. The spec says a finished game adds its row in the same session as
+   its tests. Any other change to the spec needs the owner.
+2. **The visual suite:** add the matching rows to `H3_SCREENS` in
+   `frontend/tests/visual/screens.ts`:
+   - a pattern on the screen key, `^host/minigame/{GameName}Result/r\d+$` (spec §3 gives the key
+     format);
+   - `rounds: 'first'` for a round screen of an elimination game;
+   - the §3 table's words in `what`.
+
+   The real keys are the folder names under `frontend/test-results/visual/sheets/` after a run. A
+   pattern that matches nothing is listed in the report as "never matched".
+3. **A canvas** that draws names on one of these screens needs the `data-rendered-names` and
+   `data-hidden-count` hooks (spec §5). See the frontend skill's "Finishing" section.
+
+## Step 17 — Run everything, then the visual suite
+
 ```bash
-cd backend && ./build/PeopleParty-Backend          # terminal 1
-npm run chaos -- --game {key} --players 4 --loops 2  # terminal 2, repo root
+cd backend && cmake -S . -B build && cmake --build build && ./build/Tests
+cmake --build build-asan && ./build-asan/Tests
+cd .. && npm run check:minigames
+cd frontend && npm run type-check && npm run lint:check && npm run format:check
 ```
-The sanitizer sweep (`scripts/chaos-client/sanitizer-run.sh`) picks up every registered game by
-itself.
 
-## Step 13 — Final checklist
+Then follow the **`verify-ui` skill** with `npm run test:visual -- --game {key}`.
+- **The game's own screens must pass every hard check** in `basic` and `crowd`, for every recipient.
+  Fix what fails in the frontend.
+- **Only shared causes** (the app shell, the lobby, the leaderboard: listed in that skill) get
+  ledger entries, with the note the other games carry.
 
-- [ ] The base class matches the design: `RoundMiniGame` for anything with rounds; the config is set
-      in the constructor.
-- [ ] Every hidden phase uses `countdown.start_hidden`, and no payload field leaks its length or a
-      secret value before its reveal.
-- [ ] There's no timer object, thread, sleep, `std::rand`/`std::shuffle`/distribution or
-      `std::chrono` in the game.
-- [ ] Every `Client*`-keyed map has `ClientIdLess`; there's no `players[from]` and no
-      `client_repository[...]`.
-- [ ] Every send goes through `send<T>`, and strings and vectors are built before their table.
-- [ ] `clients_changed` is implemented for a `MiniGame`; an override in a round game calls the base.
-- [ ] The registry line and include are in, alphabetical, with a snake_case key; the bounds are only
-      there.
-- [ ] The scenario file, its declaration and its table entry exist; the placements were checked and
-      pasted.
-- [ ] The test row is in `tests/minigame-test-cases.h`.
-- [ ] The chaos bot case is in `bots.mts`.
-- [ ] `cmake -S . -B build && cmake --build build && ./build/Tests` is green.
-- [ ] `npm run chaos -- --game {key}` reaches the leaderboard.
-- [ ] `npm run check:minigames` shows no backend errors. Missing frontend views are expected until
-      the frontend skill runs.
+## Step 18 — Finish checklist
 
-Then hand over to the `create-minigame-frontend` skill. Tell it:
-- the camelCase name;
-- the payloads each screen receives, and when;
-- which phases have a public timer, and which values stay neutral until their reveal;
-- that the game reads the wrapper's `round`/`max_rounds`, if it's a round game.
-
-The frontend step also adds the logo `frontend/public/assets/games/{camelName}/{camelName}Logo.svg`
-(`check:minigames` warns until it exists). Once the game has been played on a real host screen with
-phones, remove `local_only` from the registry entry.
+- [ ] `local_only` is gone from the registry line.
+- [ ] `{key}_basic` and `{key}_crowd` are in `scenarios/{key}.cpp`, `scenarios.h` and
+      `scenarios.cpp`.
+- [ ] Their placements were checked against the script and pasted.
+- [ ] The playability stats are within the §7 budgets.
+- [ ] The test row is in `tests/minigame-test-cases.h`, with `players_stress` right for the
+      registry's maximum.
+- [ ] The §3 row is in `docs/ui-requirements.md`, and the `H3_SCREENS` rows are in `screens.ts`;
+      the report lists none as "never matched".
+- [ ] `./build/Tests` is green on the plain and ASan builds; `npm run check:minigames` passes.
+- [ ] `verify-ui` is done: no hard failure of the game's own, and only shared-cause ledger entries.
+- [ ] Your report to the owner has the rubric review and any bugs added to `docs/known-bugs.md`.
 
 ## Common pitfalls
 
 | Pitfall | What goes wrong |
 |---|---|
+| Writing a scenario or a test row while the game is `local_only` | The owner is still steering the game, so the tests keep changing. They're written in Part 2, once the owner calls it finished |
+| Removing `local_only` without the scenarios and the row | `Tests` goes red on the coverage cases: Part 2 is one session, Steps 12–18 together |
+| A crowd scenario where everyone ties, or everyone goes out in round 1 | The visual suite's last-place and middle recipients show the same screen, and the many-player screens go unchecked |
 | A hand-rolled round loop in a `MiniGame` | The all-submitted end, the round-result timing, resumes and the round number on the wire are lost. Use `RoundMiniGame` |
 | Sub-phases with `end_round_on_timeout = true` | The first sub-phase's expiry ends the whole round |
 | Accepting answers in every sub-phase | A bot or phone answers during the HINT/REVEAL phase. Check the phase in `process_round_input` |

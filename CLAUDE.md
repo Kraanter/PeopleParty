@@ -16,10 +16,14 @@ read first, and pitfalls:
 1. `create-minigame-schemas` — FlatBuffer `.fbs` files under `schemes/minigamedata/{GameName}/`
 2. `create-minigame-backend` — C++ class under `backend/src/minigames/{game_name}/` (`MiniGame`, or
    `RoundMiniGame<Player>` for a game played in rounds), plus everything else a new game needs: the
-   registry entry (`local_only` while it's being built) and a chaos bot case. Its tests — the
-   `_basic` and `_crowd` scenarios and a row in `backend/tests/minigame-test-cases.h` — are
-   required only once the game is finished (`local_only` removed)
-3. `create-minigame-frontend` — Vue components under `frontend/src/components/{gameName}/`
+   registry entry (`local_only` while it's being built) and a chaos bot case
+3. `create-minigame-frontend` — Vue components under `frontend/src/components/{gameName}/`, built
+   to the layout rules of `docs/ui-requirements.md`
+4. **Finishing** — only when the owner says the game is finished (after playing it on real phones):
+   `create-minigame-backend` Part 2 removes `local_only` and adds the tests (the `_basic` and
+   `_crowd` scenarios, a row in `backend/tests/minigame-test-cases.h`, the spec §3 and
+   `tests/visual/screens.ts` rows), then the `verify-ui` skill runs the visual suite on the game.
+   Never write a game's tests while it's still `local_only`
 
 Schemas must be created and built (`npm run build:macos`/`build:nix`/`build:windows`) before the
 backend/frontend skills can reference the generated `GameStateType_`/`GameStateType` enum values.
@@ -40,8 +44,10 @@ it like this:
   has to steer around a listed bug, its comment points at the entry (as `rps_bracket_crowd` does).
 - **Before working on a game or shared code,** check the list for entries about it. A fix removes
   the entry and does that entry's "When fixed" steps.
-- **A screen failing a frontend visual check** goes in that suite's ledger instead
-  (`frontend/tests/visual/known-issues.json`), with a note on its cause.
+- **A screen failing a frontend visual check** isn't a `known-bugs.md` entry. In the game or shared
+  code you're working on, fix it; anywhere else it goes in that suite's ledger
+  (`frontend/tests/visual/known-issues.json`) with a note on its cause. The `verify-ui` skill has
+  the triage rules.
 
 ## Architecture
 
@@ -482,7 +488,10 @@ proxy.
   `tests/visual/known-issues.json`: the run is red on a NEW failure, a FIXED one (a listed failure
   that now passes: remove it with `--prune-ledger`) or a STALE entry. `--record-ledger` adds the NEW
   failures as "untriaged" (the T3 baseline, or real failures a check fix uncovers, each given a note
-  at once; never for a new game). A full run takes about 18 min on 10 cores. Narrow it with
+  at once; never for a new game's own screens: a newly finished game gets entries only for shared
+  causes, owner 2026-12-18). **Claude runs it, reads the report and contact sheets, reviews and
+  triages with the `verify-ui` skill.** A full run takes about 18 min on 10 cores; one DOM game
+  about 2 min. Narrow it with
   `--game <key>`, `--fixture basic|crowd`, `--role host|player`, or reuse fixtures with
   `--fixtures <dir>`; `--headed --realtime --game <key> --role player:<name>` plays one replay at
   real speed to watch. It needs `npx playwright install chromium webkit` once, port 4173 free, and
@@ -581,6 +590,9 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
 `scripts/check-minigame-names.mjs` · chaos client and sanitizer runner `scripts/chaos-client/`
 
 **Open bugs**: `docs/known-bugs.md`
+
+**Skills** (`.claude/skills/`): `create-minigame-schemas`, `create-minigame-backend` (build, then
+finish), `create-minigame-frontend`, `verify-ui` (run, review and triage the visual suite)
 
 ---
 
