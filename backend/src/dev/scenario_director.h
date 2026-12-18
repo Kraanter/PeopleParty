@@ -101,6 +101,9 @@ private:
     std::vector<std::string> trace_;
     std::uint64_t digest = 0;
     bool result_ready = false;
+    // When recording: [virtual ms, round] of every input sent, by the bot's client_id (the fixture's
+    // "inputs", for the visual suite's before-input checkpoint)
+    std::map<int, std::vector<std::pair<std::int64_t, int>>> input_times_;
 };
 
 #endif //PEOPLEPARTY_BACKEND_SCENARIO_DIRECTOR_H

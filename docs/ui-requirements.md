@@ -4,7 +4,9 @@
 
 **Status: reviewed by the owner on 2026-12-14.** The review answers are applied (see the decisions in
 `docs/test-infrastructure-plan.md`). §7 was added on 2026-12-15 in T1, with budgets the owner set
-from the first measurements.
+from the first measurements. Three §3 rules were added on 2026-12-18 in T3, approved by the owner:
+the wider `/round-result` split, the `/before-input` checkpoint, and H3 in round 1 for elimination
+games.
 
 This is the spec the visual tests check against. Each check in the suite comes from a rule here, and
 the rules come first:
@@ -208,11 +210,13 @@ message that put the screen up:
 | A minigame message | `<role>/minigame/<GameStateType>`, plus `/r<round>` once a round game's first round has started | `host/minigame/ShellShuffleRoundResult/r1` |
 | A leaderboard message | `<role>/leaderboard/<LeaderboardType>` | `host/leaderboard/LeaderboardInformation` |
 
-- **Round results:** a game may send a view the same `GameStateType` both while a round is played
-  and during its round result (the `ROUND_RESULT` round stage of `RoundMiniGame`). The two show
-  different screens, so the round result's key gets `/round-result`:
-  `player/minigame/ShellShufflePlayer/r1/round-result` is the "Correct!" screen, and
-  `player/minigame/ShellShufflePlayer/r1` is the cups.
+- **Round results:** a game may send a view the same `GameStateType` during its round result (the
+  `ROUND_RESULT` round stage of `RoundMiniGame`) and outside it: while a round is played, or as its
+  final results. They show different screens, so the round result's key gets `/round-result`:
+  - `player/minigame/ShellShufflePlayer/r1/round-result` is the "Correct!" screen, and
+    `player/minigame/ShellShufflePlayer/r1` is the cups;
+  - `host/minigame/LaunchPartyResult/r2/round-result` is the last round's result, and
+    `host/minigame/LaunchPartyResult/r2` the final results that follow it.
 - **The latest message names the screen.** A data-only message that arrives in the same instant
   takes over the key of what's on screen. memory_mixer's phones get `PlayerSubmitted` right after
   `RoundResult`, so their round result is checked as
@@ -223,11 +227,20 @@ message that put the screen up:
 Each fixture is checked at the last frame of each screen. A screen repeated per round is checked in
 round 1 and in the last round.
 
+A player's playing screen is also checked just before that player's first input, in round 1 and the
+last round (a game without rounds: before its first input), keyed `<key>/before-input`. At its last
+frame the bot has usually answered, so the controls H4 and H8 check are gone. The fixture carries
+each bot's input times (owner, 2026-12-18).
+
 ### Screens that must account for every player
 
 On these screens, every player in the party must be visible, or reachable, or counted: rule **H3**
 (§5). On every other screen, showing a subset is a design choice, and H3 doesn't apply (for example,
 the cars on HighwayHustle's road).
+
+In an elimination game (shell_shuffle, memory_mixer, teambased_pong), a round screen lists the
+players still in. H3 checks it in round 1, when that is everyone; the last round gets every other
+check (owner, 2026-12-18).
 
 | Where | Host | Player |
 |---|---|---|

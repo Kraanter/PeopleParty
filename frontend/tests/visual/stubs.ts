@@ -96,6 +96,27 @@ export function seededRandomScript(seed: number): string {
   })()`
 }
 
+// A smooth scroll runs on real time, not the page clock, so where it stands at a screenshot would
+// depend on the machine's load (the leaderboard scrolls the player's own row to the middle on mount).
+// Like a CSS animation in settle(), it is fast-forwarded: every smooth scroll lands at once.
+export function instantScrollScript(): string {
+  return `(() => {
+    const instant = (o) =>
+      o !== null && typeof o === 'object' && o.behavior === 'smooth' ? { ...o, behavior: 'instant' } : o
+    const patch = (target, name) => {
+      const original = target[name]
+      target[name] = function (...args) {
+        return original.apply(this, args.map(instant))
+      }
+    }
+    patch(Element.prototype, 'scrollIntoView')
+    for (const name of ['scroll', 'scrollTo', 'scrollBy']) {
+      patch(Element.prototype, name)
+      patch(window, name)
+    }
+  })()`
+}
+
 export function maxTouchPointsScript(points: number): string {
   return `Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => ${points}, configurable: true })`
 }

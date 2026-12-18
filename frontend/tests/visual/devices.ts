@@ -8,6 +8,10 @@ export type Role = 'host' | 'player'
 // tab: a browser tab; edge: Android gesture navigation drawing under the gesture bar; app: an iPhone
 // Home Screen app with no Safari bars (§1, "System bars and safe areas")
 export type Mode = 'tab' | 'edge' | 'app'
+// Which rules of docs/ui-requirements.md §4–§5 a device is checked against: a host screen, a phone in
+// portrait, a phone in landscape (only the rotate overlay), a tablet or a desktop joiner (the phone
+// column)
+export type Context = 'host' | 'phone' | 'landscape' | 'tablet' | 'desktop'
 
 export interface Insets {
   top: number
@@ -20,6 +24,7 @@ export interface Device {
   height: number
   mode: Mode
   insets: Insets
+  context: Context
 }
 
 export interface Group {
@@ -40,8 +45,8 @@ export interface Group {
 
 const NO_INSETS: Insets = { top: 0, bottom: 0 }
 
-function tab(id: string, width: number, height: number): Device {
-  return { id, width, height, mode: 'tab', insets: NO_INSETS }
+function tab(context: Context, id: string, width: number, height: number): Device {
+  return { id, width, height, mode: 'tab', insets: NO_INSETS, context }
 }
 
 export const GROUPS: Group[] = [
@@ -52,16 +57,16 @@ export const GROUPS: Group[] = [
     preset: 'Desktop Chrome',
     deviceScaleFactor: 1,
     devices: [
-      tab('tv-1080', 1920, 1080),
-      tab('win-laptop', 1536, 731),
-      tab('macbook', 1470, 765),
+      tab('host', 'tv-1080', 1920, 1080),
+      tab('host', 'win-laptop', 1536, 731),
+      tab('host', 'macbook', 1470, 765),
       // A MacBook Air 13" at its default 1470×956, fullscreen below the 37 px notch strip
-      tab('macbook-full', 1470, 919),
-      tab('old-laptop', 1366, 635),
-      tab('tv-720', 1280, 720),
-      tab('proj-4x3', 1024, 768),
-      tab('tv-4k', 3840, 2160),
-      tab('ultrawide', 2560, 947)
+      tab('host', 'macbook-full', 1470, 919),
+      tab('host', 'old-laptop', 1366, 635),
+      tab('host', 'tv-720', 1280, 720),
+      tab('host', 'proj-4x3', 1024, 768),
+      tab('host', 'tv-4k', 3840, 2160),
+      tab('host', 'ultrawide', 2560, 947)
     ]
   },
   {
@@ -71,11 +76,11 @@ export const GROUPS: Group[] = [
     preset: 'iPhone 15',
     maxTouchPoints: 5,
     devices: [
-      tab('iphone-15', 393, 659),
-      tab('iphone-se', 375, 548),
-      tab('iphone-x', 375, 635),
-      tab('iphone-max', 440, 763),
-      tab('iphone-15-land', 734, 343)
+      tab('phone', 'iphone-15', 393, 659),
+      tab('phone', 'iphone-se', 375, 548),
+      tab('phone', 'iphone-x', 375, 635),
+      tab('phone', 'iphone-max', 440, 763),
+      tab('landscape', 'iphone-15-land', 734, 343)
     ]
   },
   {
@@ -85,7 +90,7 @@ export const GROUPS: Group[] = [
     preset: 'iPad (gen 11)',
     userAgentPreset: 'Desktop Safari',
     maxTouchPoints: 5,
-    devices: [tab('ipad', 656, 944)]
+    devices: [tab('tablet', 'ipad', 656, 944)]
   },
   {
     id: 'android',
@@ -93,12 +98,12 @@ export const GROUPS: Group[] = [
     browserName: 'chromium',
     preset: 'Galaxy S24',
     devices: [
-      tab('galaxy-s24', 360, 652),
-      tab('galaxy-s8', 360, 612),
-      tab('galaxy-a55', 480, 912),
-      tab('pixel-9', 360, 732),
-      tab('zoomed-320', 320, 530),
-      tab('galaxy-s24-land', 732, 280)
+      tab('phone', 'galaxy-s24', 360, 652),
+      tab('phone', 'galaxy-s8', 360, 612),
+      tab('phone', 'galaxy-a55', 480, 912),
+      tab('phone', 'pixel-9', 360, 732),
+      tab('phone', 'zoomed-320', 320, 530),
+      tab('landscape', 'galaxy-s24-land', 732, 280)
     ]
   },
   {
@@ -107,7 +112,7 @@ export const GROUPS: Group[] = [
     browserName: 'chromium',
     preset: 'Desktop Chrome',
     deviceScaleFactor: 1,
-    devices: [tab('win-laptop', 1536, 731), tab('macbook', 1470, 765)]
+    devices: [tab('desktop', 'win-laptop', 1536, 731), tab('desktop', 'macbook', 1470, 765)]
   },
   {
     // The tab viewport plus the 24 px gesture bar the page now draws under: Pixel 9 732 + 24,
@@ -117,13 +122,21 @@ export const GROUPS: Group[] = [
     browserName: 'chromium',
     preset: 'Pixel 9',
     devices: [
-      { id: 'pixel-9-edge', width: 360, height: 756, mode: 'edge', insets: { top: 0, bottom: 24 } },
+      {
+        id: 'pixel-9-edge',
+        width: 360,
+        height: 756,
+        mode: 'edge',
+        insets: { top: 0, bottom: 24 },
+        context: 'phone'
+      },
       {
         id: 'galaxy-s24-edge',
         width: 360,
         height: 700,
         mode: 'edge',
-        insets: { top: 0, bottom: 24 }
+        insets: { top: 0, bottom: 24 },
+        context: 'phone'
       }
     ]
   },
@@ -139,10 +152,25 @@ export const GROUPS: Group[] = [
         width: 393,
         height: 852,
         mode: 'app',
-        insets: { top: 59, bottom: 34 }
+        insets: { top: 59, bottom: 34 },
+        context: 'phone'
       },
-      { id: 'iphone-x-app', width: 375, height: 812, mode: 'app', insets: { top: 44, bottom: 34 } },
-      { id: 'iphone-se-app', width: 375, height: 667, mode: 'app', insets: { top: 20, bottom: 0 } }
+      {
+        id: 'iphone-x-app',
+        width: 375,
+        height: 812,
+        mode: 'app',
+        insets: { top: 44, bottom: 34 },
+        context: 'phone'
+      },
+      {
+        id: 'iphone-se-app',
+        width: 375,
+        height: 667,
+        mode: 'app',
+        insets: { top: 20, bottom: 0 },
+        context: 'phone'
+      }
     ]
   }
 ]

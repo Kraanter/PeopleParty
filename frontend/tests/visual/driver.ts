@@ -8,16 +8,26 @@ import { group as groupOf, type Device, type Group, type GroupId, type Role } fr
 import {
   loadFixture,
   planCheckpoints,
+  playerNames,
+  screenKeys,
   type Checkpoint,
   type Fixture,
   type FixtureRecipient,
   type Job
 } from './fixtures'
-import { sweep } from './checkpoint'
+import { sweep, type SweepTarget } from './checkpoint'
+import { collectErrors } from './checks'
 import { debug } from './debug'
-import { writeRecord, type CheckpointRecord, type ReplayRecord } from './records'
+import { writeRecord, type CheckpointRecord, type PageError, type ReplayRecord } from './records'
+import { h3Screen } from './screens'
 import { visualOptions } from './paths'
-import { EPOCH, installStubs, maxTouchPointsScript, seededRandomScript } from './stubs'
+import {
+  EPOCH,
+  installStubs,
+  instantScrollScript,
+  maxTouchPointsScript,
+  seededRandomScript
+} from './stubs'
 
 // The server's heartbeat period (backend/src/util/connection.h). The recorder leaves empty frames out,
 // but the app's watchdog resumes after 12 s of silence on the page clock (confettiStore.ts).
@@ -47,7 +57,7 @@ export type SocketPolicy =
 // One page in one project's browser context: the clock, the socket, the device size and the
 // settling a screenshot needs
 export class Session {
-  readonly errors: string[] = []
+  readonly errors: PageError[] = []
   readonly problems: string[] = []
   readonly notes: string[] = []
   readonly group: Group
@@ -55,6 +65,11 @@ export class Session {
   now = CLOCK_START // the page clock, ms after EPOCH (fake clock only)
   socket: WebSocketRoute | null = null
   finished = false
+  // The screen on show (docs/ui-requirements.md §3), which a page error is attributed to (H5)
+  currentKey: string
+  readonly visitedKeys = new Set<string>()
+  // Every socket the page tried to open (H10 checks the join's)
+  readonly socketPaths: string[] = []
 
   private cdp: CDPSession | null = null
   private inflight = new Set<Request>()
@@ -72,19 +87,25 @@ export class Session {
   ) {
     this.group = groupOf(groupId)
     this.device = this.group.devices[0]
+    this.currentKey = `${this.group.role}/lobby`
+  }
+
+  showing(key: string) {
+    this.currentKey = key
+    this.visitedKeys.add(key)
   }
 
   async prepare() {
     const { page, context } = this
     await installStubs(context, this.group.browserName, this.notes)
     await context.addInitScript(seededRandomScript(RANDOM_SEED))
+    if (!this.realtime) await context.addInitScript(instantScrollScript())
     if (this.group.maxTouchPoints) {
       await context.addInitScript(maxTouchPointsScript(this.group.maxTouchPoints))
     }
-    page.on('pageerror', (error) => this.errors.push(`pageerror: ${error.message}`))
-    page.on('console', (message) => {
-      if (message.type() === 'error') this.errors.push(`console.error: ${message.text()}`)
-    })
+    collectErrors(page, (message) =>
+      this.errors.push({ message, key: this.currentKey, device: this.device.id })
+    )
     page.on('request', (request) => {
       if (WAITED_RESOURCES.has(request.resourceType())) this.inflight.add(request)
     })
@@ -102,6 +123,7 @@ export class Session {
 
   private onSocket(ws: WebSocketRoute) {
     const path = new URL(ws.url()).pathname
+    this.socketPaths.push(path)
     if (this.policy.kind === 'refuse') {
       // A real refusal never opens; the app handles both the same way (no session: listener(false))
       ws.close({ code: 1006, reason: 'refused by the visual suite' })
@@ -136,12 +158,16 @@ export class Session {
   }
 
   // Opens the join form with a code in its link (as the lobby's QR code does), and types `name` into
-  // it the way a person does. In WebKit under the paused clock the form's start sometimes goes wrong
-  // (about 1 in 60, never seen on a real clock): the name field doesn't appear, or the browser's
-  // autofocus takes the typed text into the first code box. A fresh navigation is then retried.
+  // it the way a person does. In WebKit the form's start sometimes goes wrong, and a fresh navigation
+  // is then retried:
+  // - the name field doesn't appear: the app ran before its stylesheet applied, a listed bug
+  //   (docs/known-bugs.md, "frontend: on iPhone the join form can break when the stylesheet loads
+  //   late"). That start's page errors move into the note, so H5 doesn't depend on the race;
+  // - under the paused clock, the browser's autofocus takes the typed text into the first code box.
   async openJoinForm(code: string, name?: string) {
     const field = this.page.getByPlaceholder('Username')
     for (let attempt = 1; ; attempt++) {
+      const errorsBefore = this.errors.length
       await this.goto(`/join?code=${code}`)
       await this.advance(200) // the code's 50 ms debounce, then the name field fades in
       let trouble = ''
@@ -160,7 +186,11 @@ export class Session {
       }
       if (trouble === '') return
       if (attempt === 3) throw new Error(`join form: ${trouble}, three times`)
-      this.notes.push(`join form: ${trouble}; retried with a fresh navigation`)
+      const dropped = this.errors.splice(errorsBefore).map((e) => e.message)
+      this.notes.push(
+        `join form: ${trouble}; retried with a fresh navigation` +
+          (dropped.length > 0 ? ` (its page errors: ${dropped.join(' | ')})` : '')
+      )
     }
   }
 
@@ -351,7 +381,11 @@ async function playFrames(
   checkpoints: Checkpoint[],
   onCheckpoint: (checkpoint: Checkpoint) => Promise<void>
 ) {
-  const byFrame = new Map(checkpoints.map((c) => [c.afterFrame, c]))
+  const byFrame = new Map<number, Checkpoint[]>()
+  for (const checkpoint of checkpoints) {
+    byFrame.set(checkpoint.afterFrame, [...(byFrame.get(checkpoint.afterFrame) ?? []), checkpoint])
+  }
+  const keys = screenKeys(fixture, recipient)
   const base = session.now
   const view = viewName(fixture, recipient.role)
   let offset = 0
@@ -361,6 +395,8 @@ async function playFrames(
     const due = base + offset + t
     if (due > session.now) await session.advance(due - session.now)
     await session.send(Buffer.from(bytes, 'base64'))
+    const key = keys[i]
+    if (key !== null) session.showing(key)
 
     const screen = fixture.screens[screenIndex]
     if (screen.type === 'MiniGame') {
@@ -371,8 +407,7 @@ async function playFrames(
       miniGameFrames = 0
     }
 
-    const checkpoint = byFrame.get(i)
-    if (checkpoint) {
+    for (const checkpoint of (byFrame.get(i) ?? []).sort((a, b) => a.at - b.at)) {
       debug('checkpoint', checkpoint.key)
       const at = base + offset + checkpoint.at
       if (at > session.now) await session.advance(at - session.now)
@@ -418,7 +453,7 @@ async function playRealtime(session: Session, fixture: Fixture, recipient: Fixtu
   }
   const mounted = session.problems.length === 0 ? `${view} mounted` : `${view} did not mount`
   console.log(`realtime: ${mounted}, ${session.errors.length} page error(s)`)
-  for (const error of session.errors) console.log(`  ${error}`)
+  for (const error of session.errors) console.log(`  ${error.message}`)
 }
 
 function newRecord(
@@ -434,6 +469,8 @@ function newRecord(
     notes: [],
     skipped: [],
     checkpoints: [],
+    visitedKeys: [],
+    baseDevice: groupOf(groupId).devices[0].id,
     durationMs: 0
   }
 }
@@ -443,6 +480,7 @@ async function finish(session: Session, record: ReplayRecord, started: number, f
   if (failure) session.problems.push(failure instanceof Error ? failure.message : String(failure))
   record.problems = session.problems
   record.errors = session.errors
+  record.visitedKeys = [...session.visitedKeys]
   record.notes = [...new Set(session.notes)]
   record.status = session.problems.length === 0 ? 'passed' : 'failed'
   record.durationMs = Date.now() - started
@@ -450,10 +488,22 @@ async function finish(session: Session, record: ReplayRecord, started: number, f
   if (record.status === 'failed') throw new Error(record.problems.join('\n'))
 }
 
-async function checkpointInto(session: Session, record: ReplayRecord, key: string, extra = {}) {
+async function checkpointInto(
+  session: Session,
+  record: ReplayRecord,
+  target: SweepTarget,
+  extra: Partial<CheckpointRecord> = {}
+) {
   const before = session.now
-  const shots = await sweep(session, record.scenario, record.label, key)
-  const entry: CheckpointRecord = { key, afterFrame: -1, at: 0, pausedMs: 0, shots, ...extra }
+  const shots = await sweep(session, target)
+  const entry: CheckpointRecord = {
+    key: target.key,
+    afterFrame: -1,
+    at: 0,
+    pausedMs: 0,
+    shots,
+    ...extra
+  }
   entry.pausedMs = session.now - before
   record.checkpoints.push(entry)
 }
@@ -497,11 +547,22 @@ export async function replayJob(job: Job, page: Page, context: BrowserContext, g
     } else {
       const plan = planCheckpoints(fixture, recipient)
       record.skipped = plan.skipped
+      const names = playerNames(fixture)
       await playFrames(session, fixture, recipient, plan.checkpoints, (checkpoint) =>
-        checkpointInto(session, record, checkpoint.key, {
-          afterFrame: checkpoint.afterFrame,
-          at: checkpoint.at
-        })
+        checkpointInto(
+          session,
+          record,
+          {
+            scenario: record.scenario,
+            label: record.label,
+            key: checkpoint.key,
+            role: recipient.role,
+            names,
+            h3: h3Screen(fixture.game, checkpoint.key) !== null,
+            remaining: checkpoint.remaining
+          },
+          { afterFrame: checkpoint.afterFrame, at: checkpoint.at }
+        )
       )
     }
   } catch (error) {
@@ -510,7 +571,8 @@ export async function replayJob(job: Job, page: Page, context: BrowserContext, g
   await finish(session, record, started, failure)
 }
 
-// A page without a fixture (docs/ui-requirements.md §4): `show` brings it to the state to capture
+// A page without a fixture (docs/ui-requirements.md §4): `show` brings it to the state to capture,
+// and may hand back a driver-level check's result (H10)
 export async function staticPage(
   label: string,
   role: Role,
@@ -518,7 +580,7 @@ export async function staticPage(
   context: BrowserContext,
   groupId: GroupId,
   policy: SocketPolicy,
-  show: (session: Session) => Promise<void>
+  show: (session: Session) => Promise<void | Pick<ReplayRecord, 'enterJoins'>>
 ) {
   const started = Date.now()
   const session = new Session(page, context, groupId, false, policy)
@@ -527,10 +589,21 @@ export async function staticPage(
     groupId
   )
   let failure: unknown = null
+  const key = `${role}/page/${label}`
+  session.showing(key)
   try {
     await session.prepare()
-    await show(session)
-    await checkpointInto(session, record, `${role}/page/${label}`)
+    const result = await show(session)
+    if (result) Object.assign(record, result)
+    await checkpointInto(session, record, {
+      scenario: record.scenario,
+      label,
+      key,
+      role,
+      names: [],
+      h3: false,
+      remaining: 0
+    })
   } catch (error) {
     failure = error
   }

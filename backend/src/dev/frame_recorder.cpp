@@ -208,7 +208,12 @@ bool FrameRecorder::write_json(const std::string& path, const FixtureInfo& info)
         auto player = info.players.find(id);
         if (player != info.players.end()) {
             out << ", \"typed\": " << quoted(player->second.typed) << ", \"roster_index\": " << player->second.roster_index
-                << ", \"placement\": " << player->second.placement;
+                << ", \"placement\": " << player->second.placement << ", \"inputs\": [";
+            const auto& inputs = player->second.inputs;
+            for (size_t i = 0; i < inputs.size(); i++) {
+                out << (i ? ", " : "") << "[" << inputs[i].first << ", " << inputs[i].second << "]";
+            }
+            out << "]";
         }
         out << ",\n     \"frames\": [";
         for (size_t i = 0; i < recipient.frames.size(); i++) {

@@ -58,6 +58,7 @@ struct FixtureInfo {
         std::string typed;  // the plain name a person types into the join form
         int roster_index = 0;
         int placement = 0;
+        std::vector<std::pair<std::int64_t, int>> inputs;  // [virtual ms, round] of each scripted input
     };
     std::string scenario;
     std::string game;     // the registry key

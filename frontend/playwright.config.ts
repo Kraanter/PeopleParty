@@ -29,10 +29,18 @@ export default defineConfig<{ groupId: GroupId }>({
     timeout: 180_000,
     stdout: 'ignore'
   },
-  // One project per device group: its devices share one browser context, resized in place
-  projects: GROUPS.map((g) => ({
-    name: g.id,
-    testMatch: g.role === 'host' ? /host\.spec\.ts$/ : /player\.spec\.ts$/,
-    use: { ...projectUse(g), groupId: g.id }
-  }))
+  // One project per device group: its devices share one browser context, resized in place. The
+  // audit-* projects prove the checks on synthetic pages (audit.spec.ts) in both engines.
+  projects: [
+    ...GROUPS.map((g) => ({
+      name: g.id,
+      testMatch: g.role === 'host' ? /host\.spec\.ts$/ : /player\.spec\.ts$/,
+      use: { ...projectUse(g), groupId: g.id }
+    })),
+    ...(['chromium', 'webkit'] as const).map((browserName) => ({
+      name: `audit-${browserName}`,
+      testMatch: /audit\.spec\.ts$/,
+      use: { browserName }
+    }))
+  ]
 })

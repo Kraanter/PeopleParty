@@ -5,6 +5,49 @@ import path from 'node:path'
 import type { GroupId, Insets, Mode, Role } from './devices'
 import { RECORDS_DIR } from './paths'
 
+// docs/ui-requirements.md §5: hard checks fail (unless the known-issues ledger lists them), soft
+// checks only warn
+export const HARD_CHECKS = ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7', 'H8', 'H9', 'H10'] as const
+export const SOFT_CHECKS = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7'] as const
+export type HardCheck = (typeof HARD_CHECKS)[number]
+export type SoftCheck = (typeof SOFT_CHECKS)[number]
+export type CheckId = HardCheck | SoftCheck
+
+export function isHard(check: string): check is HardCheck {
+  return (HARD_CHECKS as readonly string[]).includes(check)
+}
+
+// One element (or text) a check points at
+export interface Offender {
+  path: string // a short CSS path, also the cluster signature in the report: div.flex > span.name
+  rect?: [number, number, number, number] // x, y, width, height in CSS px
+  text?: string // a snippet of its text, or the player name for H3
+  detail?: string // what's wrong with it: "312 px past the right edge"
+}
+
+export interface CheckResult {
+  check: CheckId
+  message: string
+  offenders: Offender[] // the first few
+  count: number // all offenders
+}
+
+// The audit of one screenshot: which checks applied there, which failed and which warned
+export interface AuditRecord {
+  applies: CheckId[]
+  failures: CheckResult[] // hard checks
+  warnings: CheckResult[] // soft checks
+  mainHeadingPx: number // the largest visible font size (S4)
+  ms: number // how long the audit took (real time)
+}
+
+// An uncaught exception or console.error (H5), with the screen and device it happened at
+export interface PageError {
+  message: string
+  key: string
+  device: string
+}
+
 export interface ShotRecord {
   group: GroupId
   device: string
@@ -15,6 +58,7 @@ export interface ShotRecord {
   file: string // relative to test-results/visual
   sha1: string
   pageMs: number // the fake clock when it was taken, ms after the clock's epoch
+  audit?: AuditRecord
 }
 
 export interface CheckpointRecord {
@@ -36,10 +80,13 @@ export interface ReplayRecord {
   group: GroupId
   status: 'passed' | 'failed'
   problems: string[] // harness failures: the replay couldn't be driven
-  errors: string[] // uncaught exceptions and console.error: T3's H5
+  errors: PageError[] // uncaught exceptions and console.error: H5
   notes: string[] // unexpected external requests, uncached fonts, slow settles
   skipped: { key: string; reason: string }[]
   checkpoints: CheckpointRecord[]
+  visitedKeys: string[] // every screen the replay showed, checkpointed or not (where H5 applied)
+  baseDevice: string // the device the replay runs at between checkpoints
+  enterJoins?: { ok: boolean; detail: string } // H10, on the join-enter page
   durationMs: number
 }
 

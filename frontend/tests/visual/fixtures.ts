@@ -24,6 +24,7 @@ export interface FixtureRecipient {
   typed?: string // the plain name a person types into the join form
   roster_index?: number
   placement?: number
+  inputs?: [number, number][] // [virtual ms, round] of each scripted input this bot sent
   frames: FixtureFrame[]
 }
 
@@ -147,9 +148,10 @@ export function listJobs(role: Role): Job[] {
 
 // The docs/ui-requirements.md §3 key of a frame's screen, or null for a frame that isn't a screen of
 // its own (the Host/Join ack, Pause, Connection). The lobby's PartyPrep subtypes are data updates of
-// one screen; a MiniGame screen carries its round in a round game. A type a round game sends in both
-// its playing and its round-result stage (ShellShufflePlayer: the cups, then "Correct!") shows two
-// screens, so its round result gets a key of its own: `split` holds those types.
+// one screen; a MiniGame screen carries its round in a round game. A type a round game sends in its
+// round-result stage and also outside it (ShellShufflePlayer: the cups, then "Correct!"; LaunchParty's
+// result: each round's result, then the final results) shows two screens, so its round result gets a
+// key of its own: `split` holds those types.
 export function screenKey(
   role: Role,
   screen: FixtureScreen,
@@ -171,10 +173,42 @@ export function screenKey(
   }
 }
 
+// The screen on show after each of a recipient's frames: a frame that isn't a screen of its own
+// keeps the key before it (null only before the first screen)
+export function screenKeys(fixture: Fixture, recipient: FixtureRecipient): (string | null)[] {
+  const shown = recipient.frames.map(([, screen]) => fixture.screens[screen])
+  const minigame = shown.filter((s) => s.type === 'MiniGame')
+  const inRoundResult = new Set(
+    minigame.filter((s) => s.round_stage === 'ROUND_RESULT').map((s) => s.sub)
+  )
+  const split = new Set(
+    minigame
+      .filter((s) => s.round_stage !== 'ROUND_RESULT' && inRoundResult.has(s.sub))
+      .map((s) => s.sub)
+  )
+  const keys: (string | null)[] = []
+  let current: string | null = null
+  for (const screen of shown) {
+    current = screenKey(recipient.role, screen, split) ?? current
+    keys.push(current)
+  }
+  return keys
+}
+
+// The names every player typed: the party H3 accounts for (docs/ui-requirements.md §3)
+export function playerNames(fixture: Fixture): string[] {
+  return fixture.recipients
+    .filter((r) => r.role === 'player')
+    .map((r) => r.typed ?? decodeURIComponent(r.name))
+}
+
 export interface Checkpoint {
   key: string
   afterFrame: number // taken once this frame has been delivered, before the next one
   at: number // fixture ms when it's taken
+  // How long the screen stays up after the checkpoint (fixture ms until the next screen; 0 for the
+  // last one): the time H3 samples an auto-scrolling list over
+  remaining: number
 }
 
 export interface CheckpointPlan {
@@ -191,19 +225,19 @@ const FINAL_SETTLE = 2000
 // last round. A checkpoint follows the last frame of the screen's last run that the app actually
 // shows for a while: frames sent in the same instant as the next screen's first frame are never on
 // screen. The lobby is the exception: a scenario starts its game at t=0, but a real lobby stays up
-// until the host presses Start.
+// until the host presses Start. A player's playing screen is also captured just before that
+// player's first input in round 1 and the last round (`…/before-input`), while its controls show.
 export function planCheckpoints(fixture: Fixture, recipient: FixtureRecipient): CheckpointPlan {
   const frames = recipient.frames
   const shown = frames.map(([, screen]) => fixture.screens[screen])
-  const playing = new Set(shown.filter((s) => s.round_stage === 'PLAYING').map((s) => s.sub))
-  const split = new Set(
-    shown.filter((s) => s.round_stage === 'ROUND_RESULT' && playing.has(s.sub)).map((s) => s.sub)
-  )
-  const keys: (string | null)[] = []
-  let current: string | null = null
-  for (const screen of shown) {
-    current = screenKey(recipient.role, screen, split) ?? current
-    keys.push(current)
+  const keys = screenKeys(fixture, recipient)
+
+  // The time the screen showing after frame i gives way to another
+  const until = (i: number) => {
+    for (let j = i + 1; j < frames.length; j++) {
+      if (keys[j] !== keys[i]) return frames[j][0]
+    }
+    return null
   }
 
   // The last run (consecutive frames) of each key
@@ -245,8 +279,70 @@ export function planCheckpoints(fixture: Fixture, recipient: FixtureRecipient): 
       afterFrame === frames.length - 1
         ? t + FINAL_SETTLE
         : t + Math.min(frames[afterFrame + 1][0] - t, SETTLE)
-    plan.checkpoints.push({ key, afterFrame, at })
+    const next = until(afterFrame)
+    plan.checkpoints.push({
+      key,
+      afterFrame,
+      at,
+      remaining: next === null ? 0 : Math.max(0, next - at)
+    })
   }
-  plan.checkpoints.sort((a, b) => a.afterFrame - b.afterFrame)
+
+  plan.checkpoints.push(...beforeInput(recipient, shown, keys, checkedRounds, plan))
+  plan.checkpoints.sort((a, b) => a.afterFrame - b.afterFrame || a.at - b.at)
   return plan
+}
+
+// The before-input checkpoints of a player: just before its first input in each checked round (a
+// game without rounds: its first input), on the playing screen that input answers
+function beforeInput(
+  recipient: FixtureRecipient,
+  shown: FixtureScreen[],
+  keys: (string | null)[],
+  checkedRounds: Set<number>,
+  plan: CheckpointPlan
+): Checkpoint[] {
+  const inputs = recipient.inputs ?? []
+  if (recipient.role !== 'player' || inputs.length === 0) return []
+  const firsts: [number, number][] = []
+  if (checkedRounds.size === 0) firsts.push(inputs[0])
+  for (const round of [...checkedRounds].sort((a, b) => a - b)) {
+    const first = inputs.find(([, r]) => r === round)
+    if (first) firsts.push(first)
+  }
+  const checkpoints: Checkpoint[] = []
+  for (const [t, round] of firsts) {
+    let afterFrame = -1
+    for (let i = recipient.frames.length - 1; i >= 0; i--) {
+      if (recipient.frames[i][0] < t) {
+        afterFrame = i
+        break
+      }
+    }
+    const key = afterFrame >= 0 ? keys[afterFrame] : null
+    const screen = afterFrame >= 0 ? shown[afterFrame] : null
+    const what = `the input at ${t} ms${round > 0 ? ` (round ${round})` : ''}`
+    if (
+      key === null ||
+      screen === null ||
+      screen.type !== 'MiniGame' ||
+      screen.stage !== 'PLAYING' ||
+      key.endsWith('/round-result')
+    ) {
+      plan.skipped.push({
+        key: `${key ?? recipient.role}/before-input`,
+        reason: `no before-input checkpoint for ${what}: the screen before it isn't a playing screen`
+      })
+      continue
+    }
+    if (plan.checkpoints.some((c) => c.key === key && c.afterFrame === afterFrame && c.at === t)) {
+      plan.skipped.push({
+        key: `${key}/before-input`,
+        reason: `the same moment as \`${key}\`'s own checkpoint, which shows the controls of ${what}`
+      })
+      continue
+    }
+    checkpoints.push({ key: `${key}/before-input`, afterFrame, at: t, remaining: 0 })
+  }
+  return checkpoints
 }

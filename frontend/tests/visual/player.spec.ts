@@ -1,7 +1,9 @@
 // The players' replays (the recipients fixtures.ts picks) and the join form's pages, in every player
 // project (phones, tablet, desktop joiner, edge-to-edge modes)
+import { enterJoins } from './checks'
 import { listJobs } from './fixtures'
 import { replayJob, staticPage, type Session } from './driver'
+import type { ReplayRecord } from './records'
 import { test } from './harness'
 import { visualOptions } from './paths'
 
@@ -26,7 +28,7 @@ async function joinWith(s: Session, name: string) {
   await s.advance(300)
 }
 
-const JOIN_PAGES: [string, (s: Session) => Promise<void>][] = [
+const JOIN_PAGES: [string, (s: Session) => Promise<void | Pick<ReplayRecord, 'enterJoins'>>][] = [
   [
     'join-empty',
     async (s) => {
@@ -50,7 +52,23 @@ const JOIN_PAGES: [string, (s: Session) => Promise<void>][] = [
     }
   ],
   ['join-wrong-code', (s) => joinWith(s, 'Ann')],
-  ['join-name-taken', (s) => joinWith(s, 'Ann')]
+  ['join-name-taken', (s) => joinWith(s, 'Ann')],
+  [
+    // H10: the keyboard's Go key joins, for when the on-screen keyboard covers the Join button
+    'join-enter',
+    async (s) => {
+      await s.openJoinForm(CODE, 'Ann')
+      await s.advance(50)
+      const path = `/confetti/join/${CODE}/Ann`
+      return {
+        enterJoins: await enterJoins(
+          s.page.getByPlaceholder('Username'),
+          () => s.socketPaths.includes(path),
+          () => s.advance(300)
+        )
+      }
+    }
+  ]
 ]
 
 const pages = !options.realtime && (options.games.length === 0 || options.games.includes('pages'))

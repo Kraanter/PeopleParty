@@ -41,7 +41,7 @@ it like this:
 - **Before working on a game or shared code,** check the list for entries about it. A fix removes
   the entry and does that entry's "When fixed" steps.
 - **A screen failing a frontend visual check** goes in that suite's ledger instead
-  (`frontend/tests/visual/known-issues.json`, from T3 of `docs/test-infrastructure-plan.md`).
+  (`frontend/tests/visual/known-issues.json`), with a note on its cause.
 
 ## Architecture
 
@@ -476,7 +476,13 @@ proxy.
   test:visual` in `frontend/` records the scenario fixtures (below) from `backend/build`, replays
   each one through the production build with no backend (a mocked socket on a fake page clock),
   and screenshots every screen at every device size of `docs/ui-requirements.md` §1 into
-  `frontend/test-results/visual/` (contact sheets, `gallery.html`, `report.md`). Narrow it with
+  `frontend/test-results/visual/` (contact sheets, `gallery.html`, `report.md`). At every screenshot
+  it runs the §5 checks (`tests/visual/audit.ts`, proven on broken markup in `audit.spec.ts`: run
+  `--game audit`) and judges the failures against the known-issues ledger
+  `tests/visual/known-issues.json`: the run is red on a NEW failure, a FIXED one (a listed failure
+  that now passes: remove it with `--prune-ledger`) or a STALE entry. `--record-ledger` adds the NEW
+  failures as "untriaged" (the T3 baseline, or real failures a check fix uncovers, each given a note
+  at once; never for a new game). A full run takes about 18 min on 10 cores. Narrow it with
   `--game <key>`, `--fixture basic|crowd`, `--role host|player`, or reuse fixtures with
   `--fixtures <dir>`; `--headed --realtime --game <key> --role player:<name>` plays one replay at
   real speed to watch. It needs `npx playwright install chromium webkit` once, port 4173 free, and
@@ -528,8 +534,9 @@ proxy.
   (`scenario-test` fails for an entry without `local_only` that lacks one). Every first run records
   each client's frames (`src/dev/frame_recorder.h`, hooked into `Party::send_message`):
   `PP_SCENARIO_RECORD=<dir> ./build/Tests -tc=Scenarios` writes `<dir>/<scenario>.json`, the
-  fixtures the frontend visual suite replays (`docs/test-infrastructure-plan.md`) — regenerated from
-  the current build, never committed
+  fixtures the frontend visual suite replays (`docs/test-infrastructure-plan.md`), with each bot's
+  input times (for the visual suite's `/before-input` checkpoints) — regenerated from the current
+  build, never committed
 
 ---
 

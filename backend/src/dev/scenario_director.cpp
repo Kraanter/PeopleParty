@@ -102,6 +102,7 @@ void ScenarioDirector::before_minigame() {
     trace_.clear();
     digest = FNV_OFFSET;
     result_ready = false;
+    input_times_.clear();
 }
 
 std::string ScenarioDirector::describe(int input) const {
@@ -137,6 +138,7 @@ void ScenarioDirector::before_tick(GameState* state, int dt) {
             Client* bot = bots[input.player];
             ScenarioContext ctx{*minigame, *bot};
             clock = std::max(at, now);
+            if (recording) input_times_[bot->client_id].emplace_back(clock, minigame->round_number());
             int times = input.times ? input.times(ctx) : 1;
             for (int n = 0; n < times; n++) {
                 // Finished in the builder's own (aligned) buffer and read in place, like a socket frame
@@ -232,6 +234,8 @@ bool ScenarioDirector::write_fixture(const std::string& path) const {
     info.placements = placements_;
     for (size_t i = 0; i < bots.size(); i++) {
         FixtureInfo::Player player{.typed = scenario_.players[i], .roster_index = (int)i};
+        auto inputs = input_times_.find(bots[i]->client_id);
+        if (inputs != input_times_.end()) player.inputs = inputs->second;
         for (const auto& [name, placement] : placements_) {
             if (name == scenario_.players[i]) player.placement = placement;
         }
