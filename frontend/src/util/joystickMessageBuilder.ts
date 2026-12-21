@@ -1,11 +1,9 @@
-import { GameStatePayload } from '@/flatbuffers/game-state-payload'
 import { GameStateType } from '@/flatbuffers/game-state-type'
 import { JoystickDataPayload } from '@/flatbuffers/joystick-data-payload'
 import { MessageType } from '@/flatbuffers/message-type'
-import { MiniGamePayloadType } from '@/flatbuffers/mini-game-payload-type'
 import { Payload } from '@/flatbuffers/payload'
 import * as flatbuffers from 'flatbuffers'
-import { buildMessage } from './flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from './flatbufferMessageBuilder'
 import { JoystickEventType } from '@/flatbuffers/joystick-event-type'
 import { JoystickEventPayload } from '@/flatbuffers/joystick-event-payload'
 import { useWebSocketStore } from '@/stores/confettiStore'
@@ -17,13 +15,10 @@ export const sendPlayerAction = (minigameName: string, x: number, y: number) => 
 
   const playerInput = JoystickDataPayload.createJoystickDataPayload(builder, x, y)
 
-  const miniGame = builder.createString(minigameName)
-
-  const miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    minigameName,
     GameStateType.JoystickData,
-    GameStatePayload.JoystickDataPayload,
     playerInput
   )
 
@@ -50,13 +45,10 @@ export const sendPlayerEvent = (minigameName: string, event: string) => {
 
   const playerInput = JoystickEventPayload.createJoystickEventPayload(builder, eventType)
 
-  const miniGame = builder.createString(minigameName)
-
-  const miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    minigameName,
     GameStateType.JoystickEvent,
-    GameStatePayload.JoystickEventPayload,
     playerInput
   )
 

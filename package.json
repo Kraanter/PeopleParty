@@ -5,6 +5,7 @@
     "scripts": {
         "start": "npm install && npm run build && docker-compose -f docker-compose-dev.yml up --build",
         "check:minigames": "node scripts/check-minigame-names.mjs",
+        "chaos": "tsx scripts/chaos-client/chaos.mts",
 
         "build": "run-script-os",
         "build:windows": "npm run build:flatbuffer && npm run move:flatbuffer",
@@ -27,6 +28,8 @@
     },
     "private": true,
     "devDependencies": {
-        "run-script-os": "^1.1.6"
+        "flatbuffers": "24.3.25",
+        "run-script-os": "^1.1.6",
+        "tsx": "^4.23.15"
     }
 }

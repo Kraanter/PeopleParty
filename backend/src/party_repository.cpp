@@ -2,6 +2,7 @@
 
 #include "util/globals.h"
 #include "util/connection.h"
+#include "util/game_loop.h"
 
 PartyRepository::PartyRepository() {}
 
@@ -12,6 +13,8 @@ Party* PartyRepository::CreateParty(bool local_env) {
 }
 
 void PartyRepository::RemoveParty(int party_id) {
+  // Never from inside a timer callback: see Party::stop_game()
+  assert(!GameLoop::in_timer_callback());
   auto it = parties.find(party_id);
   if (it == parties.end()) return;
   Party* p = &it->second;
@@ -21,6 +24,9 @@ void PartyRepository::RemoveParty(int party_id) {
   for (int i = 0; i < clients.size(); i++) {
     client_repository.RemoveClient(clients[i]->client_id, CLOSE_PARTY_ENDED);
   }
+  // Then free them all, with the players removed earlier: nothing can hold their pointers now
+  // (end_party deleted the game first)
+  client_repository.ReleaseParty(party_id);
 
   parties.erase(party_id);
 }

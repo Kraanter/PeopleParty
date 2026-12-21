@@ -2,7 +2,6 @@
 import { ref, toRefs, defineProps } from 'vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import {
-  GameStatePayload,
   GameStateType,
   MemoryMixerGridPayload,
   MemoryMixerPlayerInputPayload,
@@ -27,7 +26,7 @@ import {
 } from './GridProcessor'
 import * as flatbuffers from 'flatbuffers'
 import { useWebSocketStore } from '@/stores/confettiStore'
-import { buildMessage } from '@/util/flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
 import { NCard, NScrollbar } from 'naive-ui'
 import PeoplePartyLogo from '../PeoplePartyLogo.vue'
 import type { MinigameView } from '@/components/MinigameView'
@@ -144,13 +143,10 @@ const sendPlayerAction = (x: number, y: number) => {
 
   let playerInput = MemoryMixerPlayerInputPayload.createMemoryMixerPlayerInputPayload(builder, x, y)
 
-  let miniGame = builder.createString('memoryMixer')
-
-  let miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    'memoryMixer',
     GameStateType.MemoryMixerPlayerInput,
-    GameStatePayload.MemoryMixerPlayerInputPayload,
     playerInput
   )
 

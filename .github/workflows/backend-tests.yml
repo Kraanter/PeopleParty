@@ -1,0 +1,62 @@
+name: Backend tests
+
+on:
+  pull_request:
+    branches: [main, staging]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # The doctest suite (backend/tests): the minigame lifecycle, every game idle, with a removed
+    # player and at 32 players, and every scenario (backend/src/dev/scenarios) against its expected
+    # placements. Physics scenarios check their placements only on macOS arm64, where they were
+    # recorded, so here they check that a replay is identical.
+    name: Doctest suite (Debug)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          # Keep in sync with frontend/Dockerfile's `FROM node:20.11.1-alpine`
+          node-version: '20.11.1'
+
+      - name: Build FlatBuffers
+        # build:nix on Linux: the committed ./flatc writes backend/src/flatbuffer/messageClass_generated.h
+        run: |
+          npm install
+          npm run build
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Conan
+        run: pip install "conan>=2,<3"
+
+      - name: Cache Conan packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.conan2/p
+          key: conan-${{ runner.os }}-${{ hashFiles('backend/conanfile.txt') }}
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          conan profile detect --force
+          conan install . --output-folder=build --build=missing --settings=build_type=Debug
+
+      - name: Build Tests
+        working-directory: backend
+        run: |
+          cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$PWD/build/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build --target Tests -j "$(nproc)"
+
+      - name: Run Tests
+        working-directory: backend
+        run: ./build/Tests

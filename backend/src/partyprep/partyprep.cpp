@@ -1,12 +1,13 @@
 #include "partyprep.h"
 #include "../game.h"
+#include "../minigames/minigame_registry.h"
 
-PartyPrep::PartyPrep(Game *game) : GameState(game) {
-    send_host_party_settings();
+PartyPrep::PartyPrep(Game *game) : GameState(game, 0) {
 }
 
-void PartyPrep::finished() {
-    game->nextGameState<decltype(*this)>();
+void PartyPrep::start() {
+    send_host_party_settings();
+    send_lobby_state();
 }
 
 void PartyPrep::process_input(const Message* payload, Client* from) {
@@ -17,6 +18,11 @@ void PartyPrep::process_input(const Message* payload, Client* from) {
                 case PartyPrepType_PartyPrepHostStartGame: {
                     auto input = partyPrepPayload->partypreppayload_as_PartyPrepHostStartGamePayload();
                     if (input->start_game()) {
+                        // Nothing to play: stay in the lobby (the queue would be empty)
+                        if (!game->party->settings->AnyMiniGameEnabled()) {
+                            std::cout << "Start ignored: no minigame enabled" << std::endl;
+                            break;
+                        }
                         std::cout << "Starting game" << std::endl;
                         finished();
                     }
@@ -79,11 +85,11 @@ void PartyPrep::send_host_party_settings() {
     flatbuffers::FlatBufferBuilder builder;
     std::vector<flatbuffers::Offset<FBMiniGameSetting>> minigames_setting_buffer;
 
-    for (MiniGameSettings* setting: game->party->settings->minigames) {
-        if (setting != nullptr) {
-            auto name = builder.CreateString(setting->name.c_str());
-            minigames_setting_buffer.push_back(CreateFBMiniGameSetting(builder, name, setting->enabled));
-        }
+    for (const MiniGameSettings& setting: game->party->settings->minigames) {
+        const MiniGameRegistration* registration = setting.registration;
+        auto name = builder.CreateString(registration->key);
+        minigames_setting_buffer.push_back(CreateFBMiniGameSetting(builder, name, setting.enabled,
+                                                                   registration->min_players, registration->max_players));
     }
 
     auto entities_vector = builder.CreateVector(minigames_setting_buffer);
@@ -98,7 +104,7 @@ void PartyPrep::send_host_party_settings() {
     game->party->send_party_prep([](Client* client) { return client->party->host == client; }, builder, partyPrepPayload.Union());
 }
 
-void PartyPrep::update(int delta_time) {
+void PartyPrep::send_lobby_state() {
      send_host_information();
      for (Client* client: game->get_clients()) {
          send_player_information(client->client_id);
@@ -106,11 +112,11 @@ void PartyPrep::update(int delta_time) {
 }
 
 void PartyPrep::clients_changed(int client_id, bool joined) {
-    update(0);
+    send_lobby_state();
 }
 
 void PartyPrep::client_resumed(Client* client) {
-    update(0);
+    send_lobby_state();
     if (client->isHost) {
         send_host_party_settings();
     }

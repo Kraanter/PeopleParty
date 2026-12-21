@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useWebSocketStore } from '@/stores/confettiStore'
+import { useWebSocketStore, type PartyPrepSettings } from '@/stores/confettiStore'
 import { NInputNumber, NSwitch, NSlider } from 'naive-ui'
 import * as flatbuffers from 'flatbuffers'
 import {
@@ -12,10 +12,11 @@ import {
   Payload
 } from '@/flatbuffers/messageClass'
 import { buildMessage } from '@/util/flatbufferMessageBuilder'
-import { minigamePlayerBoundExceptions } from './minigamePlayerBounds'
 import { defineProps } from 'vue'
 
 const websocketStore = useWebSocketStore()
+
+type MiniGameSetting = PartyPrepSettings['minigames'][number]
 
 // input playerCount
 defineProps<{
@@ -48,14 +49,13 @@ const nameToFirstLetterCapital = (name: string): string => {
   return nameToFirstLetterCapital(name)
 }
 
-const minigameIsOutOfBounds = (name: string, enabled: boolean, playerCount: number) => {
+// The bounds come from the backend's minigame registry (FBMiniGameSetting)
+const minigameIsOutOfBounds = (miniGame: MiniGameSetting, playerCount: number) => {
   if (playerCount <= 0) return false
-  if (!enabled) return false
-  const minigame = minigamePlayerBoundExceptions.find((mg) => mg.name === name)
-  if (!minigame) return false // no exception so no bounds
+  if (!miniGame.enabled) return false
 
-  if (minigame.min > 0 && playerCount < minigame.min) return true
-  if (minigame.max > 0 && playerCount > minigame.max) return true
+  if (miniGame.min_players > 0 && playerCount < miniGame.min_players) return true
+  if (miniGame.max_players > 0 && playerCount > miniGame.max_players) return true
 
   return false
 }
@@ -102,10 +102,8 @@ const sendNewNumberOfRounds = (newNumber: number) => {
   )
 }
 
-const playerBoundsLabel = (name: string) => {
-  const bounds = minigamePlayerBoundExceptions.find((mg) => mg.name === name)
-  if (!bounds) return ''
-  return bounds.min + (bounds.max > 0 ? ' - ' + bounds.max : '+')
+const playerBoundsLabel = (miniGame: MiniGameSetting) => {
+  return miniGame.min_players + (miniGame.max_players > 0 ? ' - ' + miniGame.max_players : '+')
 }
 
 const formatTooltip = (value: number) => {
@@ -186,7 +184,7 @@ const updateVolume = (value: number) => {
                     style="border: 5px solid red"
                   ></div>
                   <div
-                    v-else-if="minigameIsOutOfBounds(miniGame.name, miniGame.enabled, playerCount)"
+                    v-else-if="minigameIsOutOfBounds(miniGame, playerCount)"
                     class="absolute h-full w-full z-40 rounded-xl"
                     style="border: 5px solid orange"
                   ></div>
@@ -222,10 +220,7 @@ const updateVolume = (value: number) => {
 
                   <!-- recommended amount of players -->
                   <div
-                    v-if="
-                      playerCount > 0 &&
-                      minigameIsOutOfBounds(miniGame.name, miniGame.enabled, playerCount)
-                    "
+                    v-if="playerCount > 0 && minigameIsOutOfBounds(miniGame, playerCount)"
                     class="absolute left-2 bottom-2"
                   >
                     <div
@@ -234,7 +229,7 @@ const updateVolume = (value: number) => {
                     >
                       <img :src="`./assets/person.svg`" class="h-4 w-4" />
                       <span class="text-sm font-bold text-black">
-                        {{ playerBoundsLabel(miniGame.name) }}
+                        {{ playerBoundsLabel(miniGame) }}
                       </span>
                     </div>
                   </div>
@@ -249,7 +244,7 @@ const updateVolume = (value: number) => {
           <div
             v-if="
               websocketStore.partyPrepSettings.minigames.some((mg) =>
-                minigameIsOutOfBounds(mg.name, mg.enabled, playerCount)
+                minigameIsOutOfBounds(mg, playerCount)
               )
             "
             class="mt-2 p-2 rounded-xl"

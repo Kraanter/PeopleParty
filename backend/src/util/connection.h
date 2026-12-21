@@ -3,6 +3,10 @@
 
 #include "defines.h"
 
+// The backend's port. nginx (nginx/default.conf) and the compose files expect it; only the test
+// runner overrides it, through the PP_PORT environment variable (websocket.cpp)
+inline constexpr int DEFAULT_PORT = 7899;
+
 // How long a dropped socket may stay detached before the client is removed for good.
 // Short on purpose: minigames are fast-paced and an absent player hurts playability.
 inline constexpr int PLAYER_RECONNECT_GRACE = 15 SECONDS;

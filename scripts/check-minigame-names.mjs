@@ -3,7 +3,8 @@
 // compiler links across the two languages:
 //   - GameManager.vue routes on the backend's get_camel_case_name() string, dynamically importing
 //     frontend/src/components/<name>/{Host,Player}View.vue — a mismatch fails silently at runtime
-//   - the snake_case backend folder name is the IsMiniGameEnabled("...") settings key in game.cpp
+//   - every backend folder is registered exactly once in backend/src/minigames/minigame_registry.cpp,
+//     keyed by its snake_case folder name (the settings key), constructing a class from that folder
 //   - the frontend derives logo paths from camelCase(folder name) (confettiStore.ts)
 // Run from anywhere: `npm run check:minigames` at the repo root. Zero dependencies.
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -13,9 +14,7 @@ import { fileURLToPath } from 'node:url'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const backendMinigames = join(root, 'backend/src/minigames')
 const frontendComponents = join(root, 'frontend/src/components')
-const gameCpp = join(root, 'backend/src/game.cpp')
-const gameH = join(root, 'backend/src/game.h')
-const playerBoundsTs = join(root, 'frontend/src/components/partyManagment/minigamePlayerBounds.ts')
+const registryCpp = join(backendMinigames, 'minigame_registry.cpp')
 const gameLogos = join(root, 'frontend/public/assets/games')
 
 const errors = []
@@ -131,67 +130,77 @@ for (const dir of frontendMinigames) {
   }
 }
 
-// --- game.cpp registration keys and game.h includes -------------------------------------------
+// --- the minigame registry (minigame_registry.cpp) -------------------------------------------
 const backendFolders = new Set(backend.map((game) => game.folder))
 
-const gameCppSrc = stripComments(readFileSync(gameCpp, 'utf8'))
-const registered = [...gameCppSrc.matchAll(/IsMiniGameEnabled\(\s*"([^"]+)"\s*\)/g)].map((m) => ({
+// One entry per line, e.g. {.key = "x", .min_players = 2, .max_players = 12, .create = make<Class>}.
+// Unnamed fields take the defaults: min_players 1, max_players -1 (no limit), local_only false.
+const registrySrc = stripComments(readFileSync(registryCpp, 'utf8'))
+const registry = [...registrySrc.matchAll(/\{\s*\.key\s*=\s*"([^"]+)"([^{}]*)\}/g)].map((m) => ({
   key: m[1],
-  line: lineOf(gameCppSrc, m.index)
+  line: lineOf(registrySrc, m.index),
+  min: Number(m[2].match(/\.min_players\s*=\s*(-?\d+)/)?.[1] ?? 1),
+  max: Number(m[2].match(/\.max_players\s*=\s*(-?\d+)/)?.[1] ?? -1),
+  localOnly: /\.local_only\s*=\s*true\b/.test(m[2]),
+  className: m[2].match(/\.create\s*=\s*make\s*<\s*(\w+)\s*>/)?.[1]
 }))
-for (const { key, line } of registered) {
-  if (!backendFolders.has(key)) {
-    error(
-      `IsMiniGameEnabled("${key}") — the key must be a backend/src/minigames folder name ` +
-        `(snake_case), no such folder exists`,
-      gameCpp,
-      line
-    )
-  }
-}
-const registeredKeys = new Set(registered.map((r) => r.key))
-
-const gameHSrc = stripComments(readFileSync(gameH, 'utf8'))
-const included = new Set([...gameHSrc.matchAll(/#include\s+"minigames\/([^/"\n]+)\//g)].map((m) => m[1]))
-
-for (const game of backend) {
-  if (!registeredKeys.has(game.folder)) {
-    error(
-      `backend minigame ${game.folder} is not registered in Game::add_minigames() — add ` +
-        `IsMiniGameEnabled("${game.folder}")`,
-      gameCpp
-    )
-  }
-  if (!included.has(game.folder)) {
-    error(`backend minigame ${game.folder} has no #include "minigames/${game.folder}/..."`, gameH)
-  }
-}
-
-// --- warnings: need a product decision or an asset, not a code fix ----------------------------
-const boundsSrc = readFileSync(playerBoundsTs, 'utf8')
-for (const m of boundsSrc.matchAll(/name:\s*'([^']+)'\s*,\s*min:\s*(-?\d+)\s*,\s*max:\s*(-?\d+)/g)) {
-  const [, name, min, max] = m
-  const line = lineOf(boundsSrc, m.index)
-  if (!backendFolders.has(name)) {
-    error(`minigamePlayerBounds.ts entry "${name}" is not a backend minigame folder`, playerBoundsTs, line)
+const registryByKey = new Map()
+for (const entry of registry) {
+  if (registryByKey.has(entry.key)) {
+    error(`minigame "${entry.key}" is registered twice`, registryCpp, entry.line)
     continue
   }
-  const cpp = listFilesRecursive(join(backendMinigames, name))
-    .filter((file) => file.endsWith('.cpp'))
-    .map((file) => stripComments(readFileSync(file, 'utf8')))
-    .join('\n')
-  const backendMin = cpp.match(/\bmin_players\s*=\s*(-?\d+)\s*;/)?.[1] ?? '1'
-  const backendMax = cpp.match(/\bmax_players\s*=\s*(-?\d+)\s*;/)?.[1] ?? '-1'
-  if (min !== backendMin || max !== backendMax) {
-    warning(
-      `minigamePlayerBounds.ts says ${name} is ${min}..${max} players, backend says ` +
-        `${backendMin}..${backendMax}`,
-      playerBoundsTs,
-      line
+  registryByKey.set(entry.key, entry)
+  if (!backendFolders.has(entry.key)) {
+    error(
+      `registry key "${entry.key}" must be a backend/src/minigames folder name (snake_case), ` +
+        `no such folder exists`,
+      registryCpp,
+      entry.line
+    )
+    continue
+  }
+  // The compiler only checks the class exists, not that it is this folder's game
+  if (!entry.className) {
+    error(`registry entry "${entry.key}" has no .create = make<Class>`, registryCpp, entry.line)
+    continue
+  }
+  const declared = listFilesRecursive(join(backendMinigames, entry.key))
+    .filter((file) => /\.(h|hpp)$/.test(file))
+    .some((file) =>
+      new RegExp(`\\bclass\\s+${entry.className}\\b\\s*[:{]`).test(
+        stripComments(readFileSync(file, 'utf8'))
+      )
+    )
+  if (!declared) {
+    error(
+      `registry entry "${entry.key}" constructs ${entry.className}, which isn't declared in ` +
+        `backend/src/minigames/${entry.key}/`,
+      registryCpp,
+      entry.line
     )
   }
 }
 
+for (const game of backend) {
+  if (!registryByKey.has(game.folder)) {
+    error(
+      `backend minigame ${game.folder} is not registered — add ` +
+        `{.key = "${game.folder}", .create = make<…>} to minigame_registry.cpp`,
+      registryCpp
+    )
+  }
+  // The old `disabled` marker file is no longer read
+  if (readdirSync(join(backendMinigames, game.folder)).includes('disabled')) {
+    error(
+      `backend/src/minigames/${game.folder}/disabled is no longer read — set ` +
+        `.local_only = true in its minigame_registry.cpp entry`,
+      join(backendMinigames, game.folder, 'disabled')
+    )
+  }
+}
+
+// --- warnings: need an asset, not a code fix --------------------------------------------------
 const logoDirs = new Set(listDirs(gameLogos))
 for (const game of backend) {
   const camel = toCamelCase(game.folder)
@@ -202,12 +211,17 @@ for (const game of backend) {
 }
 
 // --- report -----------------------------------------------------------------------------------
-const table = backend.map((game) => ({
-  'backend folder': game.folder,
-  'get_camel_case_name()': game.camelName ?? '(missing)',
-  'frontend folder': frontendDirs.includes(game.camelName) ? game.camelName : '(missing)',
-  registered: registeredKeys.has(game.folder) ? 'yes' : 'NO'
-}))
+const table = backend.map((game) => {
+  const entry = registryByKey.get(game.folder)
+  return {
+    'backend folder': game.folder,
+    'get_camel_case_name()': game.camelName ?? '(missing)',
+    'frontend folder': frontendDirs.includes(game.camelName) ? game.camelName : '(missing)',
+    registered: entry ? 'yes' : 'NO',
+    players: entry ? `${entry.min}..${entry.max === -1 ? '' : entry.max}` : '',
+    'local only': entry?.localOnly ? 'yes' : ''
+  }
+})
 console.table(table)
 
 const inCi = process.env.GITHUB_ACTIONS === 'true'

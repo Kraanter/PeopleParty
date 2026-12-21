@@ -1,25 +1,16 @@
 #ifndef MEMORYMIXER_PLAYER_H
 #define MEMORYMIXER_PLAYER_H
 
+#include <cstdint>
 
-#include <chrono>
+#include "../round_minigame.h"
 
-class MemoryMixer_Player {
-public:
-    MemoryMixer_Player();
-    MemoryMixer_Player(int client_id);
-public:
-    int client_id;
-    int submitted_x;
-    int submitted_y;
-    bool hasSubmitted();
-    int finished_round;
-    bool eliminated;
-    unsigned long submitted_time = std::chrono::system_clock::now().time_since_epoch().count();
-private:
-public:
-    void submit(int x, int y);
-    bool operator<(const MemoryMixer_Player& other) const;
+// `submitted` (RoundPlayer) marks a pick this round; a re-tap overwrites it
+struct MemoryMixer_Player : RoundPlayer {
+    using RoundPlayer::RoundPlayer;
+    int submitted_x = -1;
+    int submitted_y = -1;
+    std::int64_t submitted_time = 0; // game->clock_ms() of the last submission
 };
 
 #endif //MEMORYMIXER_PLAYER_H

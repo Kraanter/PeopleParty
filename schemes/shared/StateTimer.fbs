@@ -1,0 +1,10 @@
+// The time-left of the current game state, stamped into every Message the state sends
+// (Message.timer, added by builder.sh). Milliseconds; -1 = no timer, or a hidden one.
+// Lives in shared/ because every file in payloadtypes/ becomes a MessageType and every file in
+// minigamedata/ becomes a GameStateType.
+table FBStateTimer {
+    time_left: int = -1;
+    duration: int = -1;
+}
+
+root_type FBStateTimer;

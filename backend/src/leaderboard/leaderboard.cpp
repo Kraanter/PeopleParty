@@ -1,25 +1,25 @@
 #include "leaderboard.h"
+
+#include <cmath>
+
 #include "../game.h"
 #include "../util/flatbuffer/flatbuffer_message_builder.h"
-Leaderboard::Leaderboard(Game *game) : GameState(game) {
-    update_interval = 1 SECONDS;
-    if (game->party->settings->game_finished) {
-        // podium leaderboard
-        remaining_time = 120 SECONDS;
-    } else {
-        // normal leaderboard
-        remaining_time = 10 SECONDS;
-    }
+
+Leaderboard::Leaderboard(Game *game) : GameState(game, 1 SECONDS) {
 }
 
 void Leaderboard::start() {
+    // The podium after the last round stays up longer than the scores between minigames
+    countdown.start(game->party->settings->game_finished ? 120 SECONDS : 10 SECONDS);
     send_leaderboard_information();
-
-    timer.setInterval([this]() { update(update_interval); }, update_interval);
 }
 
-void Leaderboard::finished() {
-    game->nextGameState<decltype(*this)>();
+void Leaderboard::tick(int dt) {
+    send_leaderboard_information();
+
+    if (countdown.expired()) {
+        finished();
+    }
 }
 
 void Leaderboard::process_input(const Message *payload, Client *from) {
@@ -30,7 +30,6 @@ void Leaderboard::process_input(const Message *payload, Client *from) {
                 case LeaderboardType_LeaderboardHostSkip: {
                     auto input = leaderboardPayload->leaderboardpayload_as_LeaderboardHostSkipPayload();
                     if (input->skip()) {
-                        timer.clear();
                         finished();
                     }
                     break;
@@ -59,7 +58,6 @@ void Leaderboard::process_input(const Message *payload, Client *from) {
                     int min_to_skip = std::ceil(num_players / 2.0);
 
                     if ((int)vote_skipped_players.size() >= min_to_skip) {
-                        timer.clear();
                         finished();
                         return;
                     }
@@ -67,27 +65,7 @@ void Leaderboard::process_input(const Message *payload, Client *from) {
             }
             break;
         }
-        case MessageType::MessageType_Pause: {
-            auto pausePayload = payload->payload_as_PausePayloadType();
-            if (pausePayload == nullptr) return;
-
-            set_paused(pausePayload->pause());
-        }
     }
-}
-
-void Leaderboard::set_paused(bool pause) {
-    if (pause != paused) {
-        if (pause) {
-            this->pause();
-        } else {
-            resume();
-        }
-        paused = pause;
-    }
-
-    //send to everyone
-    game->party->send_message([](Client* client) { return true; }, FlatbufferMessageBuilder::buildPauseMessage(pause));
 }
 
 void Leaderboard::send_leaderboard_information() {
@@ -122,24 +100,11 @@ void Leaderboard::send_leaderboard_information() {
     auto vote_skipped_players_vector = builder.CreateVector(vote_skipped_players_buffer);
 
     // Encode payload to binary
-    auto payload = CreateLeaderboardInformationPayload(builder, remaining_time, game->party->settings->game_finished, entities_vector, vote_skipped_players_vector);
+    auto payload = CreateLeaderboardInformationPayload(builder, countdown.remaining(), game->party->settings->game_finished, entities_vector, vote_skipped_players_vector);
 
     auto leaderboardPayload = CreateLeaderboardPayloadType(builder, LeaderboardType_LeaderboardInformation,
                                                       LeaderboardPayload_LeaderboardInformationPayload, payload.Union());
 
     // Send payload to host
     game->party->send_leaderboard([](Client* client) { return true; }, builder, leaderboardPayload.Union());
-}
-
-
-void Leaderboard::update(int delta_time) {
-    remaining_time -= delta_time;
-    
-    send_leaderboard_information();
-
-    if(remaining_time <= 0) {
-        timer.clear();
-        finished();
-        return;
-    }
 }

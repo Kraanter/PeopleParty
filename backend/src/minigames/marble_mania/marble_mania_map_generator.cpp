@@ -1,10 +1,11 @@
 #include "marble_mania_map_generator.h"
 #include <algorithm>
 #include <cmath>
+#include "../../util/random.h"
 
 MarbleManiaMapGenerator::MarbleManiaMapGenerator(float worldMinX, float worldMaxX, 
                                                float worldMinY, float worldMaxY, 
-                                               float marbleRadius, unsigned int seed)
+                                               float marbleRadius)
     : worldMinX_(worldMinX), worldMaxX_(worldMaxX), worldMinY_(worldMinY), worldMaxY_(worldMaxY),
       marbleRadius_(marbleRadius), obstacleCounter_(0)
 {
@@ -18,17 +19,8 @@ MarbleManiaMapGenerator::MarbleManiaMapGenerator(float worldMinX, float worldMax
     minTilt_ = 0.1f;             // Minimum 0.1 radians (~6 degrees)
     maxTilt_ = 0.4f;             // Maximum 0.4 radians (~23 degrees)
     // above values are overwritten inside the map.cpp create generator function.
-    
-    // Initialize random number generation
-    if (seed == 0) {
-        std::random_device rd;
-        seed = rd();
-    }
-    rng_.seed(seed);
-    
-    rotationDist_ = std::uniform_real_distribution<float>(-maxTilt_, maxTilt_);
-    positionXDist_ = std::uniform_real_distribution<float>(worldMinX_, worldMaxX_);
-    unitDist_ = std::uniform_real_distribution<float>(0.0f, 1.0f);
+
+    maxRotation_ = maxTilt_;
 }
 
 std::vector<ObstacleInfo> MarbleManiaMapGenerator::GenerateObstacles() {
@@ -58,7 +50,7 @@ std::vector<ObstacleInfo> MarbleManiaMapGenerator::generateRandomObstacles_() {
     float dropZoneBuffer = 300.0f;  // Buffer below drop zone before obstacles start
     
     for (int i = 0; i < targetObstacleCount; ++i) {
-        float y = worldMinY_ + unitDist_(rng_) * worldHeight_;
+        float y = worldMinY_ + pp::random_float(0.0f, 1.0f) * worldHeight_;
         
         // Skip if in drop zone + buffer area
         if (y < worldMinY_ + dropZoneBuffer) {
@@ -116,18 +108,18 @@ ObstacleInfo MarbleManiaMapGenerator::createRandomObstacle_(float y) {
     ObstacleInfo obstacle;
     
     // Randomly choose obstacle type
-    float typeRand = unitDist_(rng_);
+    float typeRand = pp::random_float(0.0f, 1.0f);
     if (typeRand < 0.4f) {
         obstacle.type = ObstacleType::Circle;
-        obstacle.width = obstacle.height = 30.0f + unitDist_(rng_) * 60.0f;  // Radius 30-90
+        obstacle.width = obstacle.height = 30.0f + pp::random_float(0.0f, 1.0f) * 60.0f;  // Radius 30-90
     } else if (typeRand < 0.7f) {
         obstacle.type = ObstacleType::Rectangle;
-        obstacle.width = 40.0f + unitDist_(rng_) * 100.0f;   // Width 40-140
-        obstacle.height = 20.0f + unitDist_(rng_) * 70.0f;  // Height 30-130
+        obstacle.width = 40.0f + pp::random_float(0.0f, 1.0f) * 100.0f;   // Width 40-140
+        obstacle.height = 20.0f + pp::random_float(0.0f, 1.0f) * 70.0f;  // Height 30-130
     } else {
         obstacle.type = ObstacleType::Triangle;
-        obstacle.width = 60.0f + unitDist_(rng_) * 80.0f;   // Width 60-120
-        obstacle.height = 60.0f + unitDist_(rng_) * 80.0f;  // Height 60-110
+        obstacle.width = 60.0f + pp::random_float(0.0f, 1.0f) * 80.0f;   // Width 60-120
+        obstacle.height = 60.0f + pp::random_float(0.0f, 1.0f) * 80.0f;  // Height 60-110
     }
     
     // Find valid position
@@ -144,7 +136,7 @@ ObstacleInfo MarbleManiaMapGenerator::createRandomObstacle_(float y) {
 
 Vector2D MarbleManiaMapGenerator::findValidPosition_(float y, float width, float height, int maxAttempts) {
     for (int attempt = 0; attempt < maxAttempts; ++attempt) {
-        float x = positionXDist_(rng_);
+        float x = pp::random_float(worldMinX_, worldMaxX_);
         Vector2D pos(x, y);
         
         if (isPositionValid_(pos, width, height)) {
@@ -193,7 +185,7 @@ std::vector<ObstacleInfo> MarbleManiaMapGenerator::generatePlatforms_() {
     // Generate platforms every ~800 units down
     for (float y = worldMinY_ + platformInterval_; y < worldMaxY_; y += platformInterval_) {
         // Add some randomness to platform Y position (±50 units)
-        float randomY = y + (unitDist_(rng_) - 0.5f) * 100.0f;
+        float randomY = y + (pp::random_float(0.0f, 1.0f) - 0.5f) * 100.0f;
         
         PlatformType type = getRandomPlatformType_();
         ObstacleInfo platform = createPlatform_(randomY, type);
@@ -207,29 +199,29 @@ ObstacleInfo MarbleManiaMapGenerator::createPlatform_(float y, PlatformType type
     ObstacleInfo platform;
     platform.type = ObstacleType::Rectangle;
     platform.width = getPlatformWidth_();
-    platform.height = 20.0f + unitDist_(rng_) * 15.0f;  // Height 20-35
+    platform.height = 20.0f + pp::random_float(0.0f, 1.0f) * 15.0f;  // Height 20-35
     platform.position.y = y;
     
     switch (type) {
         case PlatformType::LEFT_WALL:
             platform.position.x = worldMinX_ + platform.width * 0.4f;
-            platform.rotation = minTilt_ + unitDist_(rng_) * (maxTilt_ - minTilt_);  // Positive tilt (right)
+            platform.rotation = minTilt_ + pp::random_float(0.0f, 1.0f) * (maxTilt_ - minTilt_);  // Positive tilt (right)
             break;
             
         case PlatformType::RIGHT_WALL:
             platform.position.x = worldMaxX_ - platform.width * 0.4f;
-            platform.rotation = -(minTilt_ + unitDist_(rng_) * (maxTilt_ - minTilt_));  // Negative tilt (left)
+            platform.rotation = -(minTilt_ + pp::random_float(0.0f, 1.0f) * (maxTilt_ - minTilt_));  // Negative tilt (left)
             break;
             
         case PlatformType::CENTER:
             // Ensure marble-width clearance from walls
             float minX = worldMinX_ + platform.width * 0.4f + marbleRadius_ * 4;
             float maxX = worldMaxX_ - platform.width * 0.4f - marbleRadius_ * 4;
-            platform.position.x = minX + unitDist_(rng_) * (maxX - minX);
+            platform.position.x = minX + pp::random_float(0.0f, 1.0f) * (maxX - minX);
             
             // Random tilt direction
-            float tilt = minTilt_ + unitDist_(rng_) * (maxTilt_ - minTilt_);
-            platform.rotation = (unitDist_(rng_) < 0.5f) ? tilt : -tilt;
+            float tilt = minTilt_ + pp::random_float(0.0f, 1.0f) * (maxTilt_ - minTilt_);
+            platform.rotation = (pp::random_float(0.0f, 1.0f) < 0.5f) ? tilt : -tilt;
             break;
     }
     
@@ -238,7 +230,7 @@ ObstacleInfo MarbleManiaMapGenerator::createPlatform_(float y, PlatformType type
 }
 
 PlatformType MarbleManiaMapGenerator::getRandomPlatformType_() {
-    float rand = unitDist_(rng_);
+    float rand = pp::random_float(0.0f, 1.0f);
     if (rand < 0.33f) return PlatformType::LEFT_WALL;
     if (rand < 0.66f) return PlatformType::RIGHT_WALL;
     return PlatformType::CENTER;
@@ -248,13 +240,13 @@ float MarbleManiaMapGenerator::getPlatformWidth_() {
     // 20-40% of map width
     float minWidth = worldWidth_ * 0.2f;
     float maxWidth = worldWidth_ * 0.4f;
-    return minWidth + unitDist_(rng_) * (maxWidth - minWidth);
+    return minWidth + pp::random_float(0.0f, 1.0f) * (maxWidth - minWidth);
 }
 
 float MarbleManiaMapGenerator::getRandomRotation_() {
     float rotation;
     do {
-        rotation = rotationDist_(rng_);
+        rotation = pp::random_float(-maxRotation_, maxRotation_);
     } while (std::abs(rotation) < minTilt_);  // Ensure minimum tilt
     
     return rotation;

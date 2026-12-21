@@ -3,7 +3,6 @@ import { ref, defineProps, computed } from 'vue'
 import TimeComponent from '../TimeComponent.vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import {
-  GameStatePayload,
   GameStateType,
   MessageType,
   MiniGameIntroductionPayload,
@@ -17,7 +16,7 @@ import type {
   UnscrambledResults
 } from './UnscrambledModels'
 import * as flatbuffers from 'flatbuffers'
-import { buildMessage } from '@/util/flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { NScrollbar, NCard } from 'naive-ui'
 import {
@@ -112,13 +111,10 @@ const sendPlayerAction = (index: number) => {
     index
   )
 
-  let miniGame = builder.createString('Unscrambled')
-
-  let miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    'Unscrambled',
     GameStateType.UnscrambledPlayerInput,
-    GameStatePayload.UnscrambledPlayerInputPayload,
     playerInput
   )
 

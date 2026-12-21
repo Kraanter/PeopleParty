@@ -3,13 +3,13 @@
 #ifndef PEOPLEPARTY_BACKEND_SHELL_SHUFFLE_MINI_GAME_H
 #define PEOPLEPARTY_BACKEND_SHELL_SHUFFLE_MINI_GAME_H
 
-#include "../minigame.h"
+#include "../round_minigame.h"
 #include "../../flatbuffer/messageClass_generated.h"
-#include <map>
+#include <cmath>
 #include <vector>
 #include <algorithm>
-#include <random>
 
+// Mirrors the wire enum ShellShufflePhase; ROUND_RESULT is reported while the round result shows
 enum class ShellShuffle_Phase : uint8_t
 {
     REVEAL = 0,
@@ -27,80 +27,63 @@ struct ShellShuffle_Cup
     bool is_at_target() const { return std::abs(x_pos - target_x) < 1.0f; }
 };
 
-struct ShellShuffle_Player
+struct ShellShuffle_Player : RoundPlayer
 {
-    Client* client = nullptr;
-    bool eliminated = false;
-    int finished_round = -1;   // -1 = still active; otherwise round they were eliminated
+    using RoundPlayer::RoundPlayer;
     int guessed_cup = -1;      // -1 = hasn't guessed this round (left-to-right position)
     bool was_correct = false;
 };
 
-class ShellShuffle_MiniGame : public MiniGame
+// Elimination: each round shows the ball (REVEAL), shuffles the cups (SHUFFLE), then players guess
+// (GUESS). A wrong or missing guess eliminates; the last player standing wins.
+class ShellShuffle_MiniGame : public RoundMiniGame<ShellShuffle_Player>
 {
 public:
     ShellShuffle_MiniGame(Game* game);
-    ~ShellShuffle_MiniGame() override;
-
-    void start_introduction() override;
-    void start_minigame() override;
-    void start_result() override;
-    void pause() override;
-    void resume() override;
-
-    void update(int delta_time) override;
-    void process_input(const MiniGamePayloadType* payload, Client* from) override;
 
     std::string get_display_name() override;
     std::string get_camel_case_name() override;
     std::string get_description() override;
 
-    std::vector<std::pair<Client*, int>> getMinigameResult() override;
-    void clients_changed(int client_id, bool joined) override;
+    // Read by the dev scenarios (src/dev/scenarios)
+    // Returns left-to-right position index (0-based) of the ball cup
+    int get_ball_position_index() const;
+    int cup_count() const { return (int)cups.size(); }
+
+protected:
+    void on_round_start(int round) override;
+    void on_round_tick(int dt) override;
+    void process_round_input(const MiniGamePayloadType* payload, Client* from) override;
+    void on_round_end(int round) override;
+    void send_round_result() override;
+    void send_results() override;
+    bool ranks_before(const ShellShuffle_Player& a, const ShellShuffle_Player& b) const override;
 
 private:
-    void introduction_update(int dt);
     void update_reveal_phase(int dt);
     void update_shuffle_phase(int dt);
-    void update_guess_phase(int dt);
-    void update_round_result_phase(int dt);
 
     void start_reveal_phase();
     void start_shuffle_phase();
     void start_guess_phase();
-    void start_round_result_phase();
-    void process_round_end();
-    void start_next_round();
 
     void update_cup_positions(int dt);
     void start_next_swap();
 
-    // Returns left-to-right position index (0-based) of the ball cup
-    int get_ball_position_index() const;
     // Returns cup array indices sorted by ascending x_pos
     std::vector<int> get_cups_sorted_by_x() const;
 
     void set_difficulty(int round);
     void reset_cups();
-    void reset_player_guesses();
-    int count_active_players() const;
-    bool all_active_players_guessed() const;
 
     void send_host_update();
-    void send_player_update(int client_id);
+    void send_player_update(const ShellShuffle_Player& player);
     void send_all_player_updates();    // sends to all players regardless of elimination
     void send_round_result_to_host();
-    void send_result_data();
 
 private:
-    ThreadTimer introduction_timer;
-    ThreadTimer result_timer;
-
-    std::map<int, ShellShuffle_Player> players;
-
     ShellShuffle_Phase current_phase;
-    int current_round;
-    int remaining_time;
+    int remaining_time;     // ms left in REVEAL/GUESS (the payloads' time); -1 in SHUFFLE
 
     // Cup state
     std::vector<ShellShuffle_Cup> cups;
@@ -117,7 +100,6 @@ private:
     // Per-phase timing
     int reveal_time;
     int guess_time;
-    const int round_result_time = 4 SECONDS;
 
     // Difficulty settings (updated each round)
     int total_swaps;
@@ -126,8 +108,6 @@ private:
     // Game world constants
     const float MAP_WIDTH = 800.0f;
     const float CUP_MARGIN = 120.0f;
-
-    std::mt19937 rng;
 };
 
 #endif //PEOPLEPARTY_BACKEND_SHELL_SHUFFLE_MINI_GAME_H

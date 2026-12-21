@@ -3,32 +3,31 @@
 
 #include <string>
 #include <vector>
-#include <filesystem>
 #include <iostream>
-#include <random>
 
-class MiniGameSettings {
-public:
-    MiniGameSettings(std::string name);
-public:
-    std::string name;
-    bool enabled;
+struct MiniGameRegistration;
+
+// One minigame the host can toggle: an entry of the minigame registry
+struct MiniGameSettings {
+    const MiniGameRegistration* registration;  // never null
+    bool enabled = true;
 };
 
 
 class PartySettings {
 public:
     PartySettings() : PartySettings(false) {};
+    // Lists every registered minigame; local_only ones only when the host is on localhost
     PartySettings(bool local_env);
-    void ToggleMiniGame(std::string name, bool enabled);
+    // Ignored for a key that isn't listed
+    void ToggleMiniGame(const std::string& name, bool enabled);
     void SetNumberOfRounds(int rounds);
-    bool IsMiniGameEnabled(std::string name);
-    std::string GetRandomMiniGame();
+    bool AnyMiniGameEnabled() const;
 public:
     int number_of_rounds; // 0 = infinite
     int current_round;
     bool game_finished;
-    std::vector<MiniGameSettings*> minigames; // minigames that will be played
+    std::vector<MiniGameSettings> minigames; // in registry order
     bool local_env;
 };
 

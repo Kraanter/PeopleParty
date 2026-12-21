@@ -8,10 +8,14 @@ export const debounce = (func: Function, wait: number) => {
   }
 }
 
+// A countdown's time left as m:ss, rounded up like the host screens (`Math.ceil`): 1.3 s left shows
+// 0:02, and 0:00 only once the time is up. Rounding to the nearest second instead made the phones
+// show each second half a second early (and 59.5 s as 0:60).
 export function formatMilliseconds(miliseconds: number) {
-  const minutes = Math.floor(miliseconds / 60000)
-  const seconds = ((miliseconds % 60000) / 1000).toFixed(0)
-  return `${minutes}:${Number(seconds) < 10 ? '0' : ''}${seconds}`
+  const totalSeconds = Math.max(0, Math.ceil(miliseconds / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`
 }
 
 export function unLerp(start: number, end: number, t: number) {

@@ -52,6 +52,11 @@ echo "table MiniGamePayloadType {" >> "$GameStateTypeOutputFile"
 echo "    minigame: string;" >> "$GameStateTypeOutputFile"
 echo "    gamestatetype: GameStateType;" >> "$GameStateTypeOutputFile"
 echo "    gamestatepayload: GameStatePayload;" >> "$GameStateTypeOutputFile"
+# The round being played and the round count, set by MiniGame::send<T> for a RoundMiniGame (0 = not
+# a round game / no fixed count). Scalars make flatc's TS createMiniGamePayloadType positional: the
+# frontend builds the wrapper with buildMiniGamePayload (start/add/end), so new fields never break it.
+echo "    round: short;" >> "$GameStateTypeOutputFile"
+echo "    max_rounds: short;" >> "$GameStateTypeOutputFile"
 echo "}" >> "$GameStateTypeOutputFile"
 echo "" >> "$GameStateTypeOutputFile"
 echo "root_type MiniGamePayloadType;" >> "$GameStateTypeOutputFile"
@@ -70,6 +75,12 @@ rm -f "$OutputFile"
 echo "// Automatically generated main schema file" >> "$OutputFile"
 echo "// Include all payload types to build the scheme" >> "$OutputFile"
 echo "" >> "$OutputFile"
+
+# Shared tables (not message or game state types), e.g. the FBStateTimer in Message.timer
+for fbs_file in schemes/shared/*.fbs; do
+    [ -e "$fbs_file" ] || continue
+    echo "include \"shared/$(basename "$fbs_file")\";" >> "$OutputFile"
+done
 
 # Loop through all files in the payloadTypes directory and include them in the main schema
 for fbs_file in "$PayloadTypesDir"/*.fbs; do
@@ -100,6 +111,10 @@ echo "" >> "$OutputFile"
 echo "table Message {" >> "$OutputFile"
 echo "    type: MessageType;" >> "$OutputFile"
 echo "    payload: Payload;" >> "$OutputFile"
+# The sending state's public timer (GameState::countdown); absent when it has none. Being a table
+# field, it makes flatc's TS skip Message.createMessage: build messages with startMessage/add*/
+# endMessage, which also keeps working when Message gets more fields.
+echo "    timer: FBStateTimer;" >> "$OutputFile"
 echo "}" >> "$OutputFile"
 echo "" >> "$OutputFile"
 echo "root_type Message;" >> "$OutputFile"

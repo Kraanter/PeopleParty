@@ -15,14 +15,8 @@ import {
 } from './MarbleManiaProcessor'
 import { sendPlayerAction } from '@/util/joystickMessageBuilder'
 import JoystickComponent from '../shared/JoystickComponent.vue'
-import { buildMessage } from '@/util/flatbufferMessageBuilder'
-import {
-  GameStatePayload,
-  MarbleManiaPlayerInputPayload,
-  MessageType,
-  MiniGamePayloadType as MiniGamePayloadTypeBuilder,
-  Payload
-} from '@/flatbuffers/messageClass'
+import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
+import { MarbleManiaPlayerInputPayload, MessageType, Payload } from '@/flatbuffers/messageClass'
 import * as flatbuffers from 'flatbuffers'
 import PartyButton from '../PartyButton.vue'
 import type { MinigameView } from '@/components/MinigameView'
@@ -148,13 +142,10 @@ const lockPosition = () => {
     lock
   )
 
-  const miniGame = builder.createString('marbleMania')
-
-  const miniGamePayload = MiniGamePayloadTypeBuilder.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    'marbleMania',
     GameStateType.MarbleManiaPlayerInput,
-    GameStatePayload.MarbleManiaPlayerInputPayload,
     playerInput
   )
 

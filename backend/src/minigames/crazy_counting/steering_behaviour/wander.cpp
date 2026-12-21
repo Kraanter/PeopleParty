@@ -1,7 +1,7 @@
 #include "wander.h"
 
 #include <cmath>
-#include <cstdlib>
+#include "../../../util/random.h"
 
 Wander::Wander() {
     wander_radius = 0.1f;
@@ -11,7 +11,11 @@ Wander::Wander() {
 }
 
 Vector2D Wander::Calculate() {
-    wander_target += Vector2D(randomClamped() * wander_jitter, randomClamped() * wander_jitter);
+    // One draw per statement: function arguments have no fixed evaluation order, so the same seed
+    // would jitter differently between compilers
+    float jitter_x = randomClamped() * wander_jitter;
+    float jitter_y = randomClamped() * wander_jitter;
+    wander_target += Vector2D(jitter_x, jitter_y);
     wander_target.Normalize();
 
     wander_target *= wander_radius;
@@ -28,5 +32,8 @@ void Wander::FlipY() {
 }
 
 float Wander::randomClamped() {
-    return ((float)rand() / RAND_MAX) - ((float)rand() / RAND_MAX);
+    // Two statements: the operands of `-` have no fixed evaluation order either
+    float a = (float) pp::random_unit();
+    float b = (float) pp::random_unit();
+    return a - b;
 }

@@ -3,7 +3,6 @@ import { ref, defineProps, computed } from 'vue'
 import TimeComponent from '../TimeComponent.vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import {
-  GameStatePayload,
   GameStateType,
   MessageType,
   MiniGameIntroductionPayload,
@@ -13,7 +12,7 @@ import {
 } from '@/flatbuffers/messageClass'
 import { type RightOnTimeData, type RightOnTimeResults } from './RightOnTimeModels'
 import * as flatbuffers from 'flatbuffers'
-import { buildMessage } from '@/util/flatbufferMessageBuilder'
+import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { parseRightOnTimePayload, parseRightOnTimeResults } from './RightOnTimeProcessor'
 import { NScrollbar, NCard } from 'naive-ui'
@@ -124,13 +123,10 @@ const sendPlayerAction = () => {
     0
   )
 
-  let miniGame = builder.createString('rightOnTime')
-
-  let miniGamePayload = MiniGamePayloadType.createMiniGamePayloadType(
+  const miniGamePayload = buildMiniGamePayload(
     builder,
-    miniGame,
+    'rightOnTime',
     GameStateType.RightOnTime,
-    GameStatePayload.RightOnTimePayload,
     playerInput
   )
 

@@ -4,7 +4,7 @@
 #include <box2d/box2d.h>
 #include <vector>
 #include "../../util/math/vector2d.h"
-#include "teambased_pong_player.h"
+#include "teambased_pong_enums.h"
 
 // Intercepts ball collisions in PreSolve so we can disable Box2D's built-in impulse
 // and apply our own clean velocity inversion after world_.Step().

@@ -23,7 +23,7 @@ enum class GamePhase : uint8_t { PLACEMENT = 0, SIMULATION = 1, FINISHED = 2 };
 
 class MarbleManiaMap {
 public:
-    MarbleManiaMap(const Vector2D& worldMin, const Vector2D& worldMax, float finishLineY, float finishLineOffset = 10.0f, unsigned int mapSeed = 0);
+    MarbleManiaMap(const Vector2D& worldMin, const Vector2D& worldMax, float finishLineY, float finishLineOffset = 10.0f);
     ~MarbleManiaMap();
 
     // Scaling factor for Box2D optimization (divide by this for physics, multiply for frontend)
@@ -46,7 +46,7 @@ public:
 
     // Accessors
     GamePhase GetCurrentPhase() const { return phase_; }
-    const std::map<Client*, std::unique_ptr<MarbleManiaMarble>>& GetPlayerMarbles() const { return marbles_; }
+    const std::map<Client*, std::unique_ptr<MarbleManiaMarble>, ClientIdLess>& GetPlayerMarbles() const { return marbles_; }
     const std::vector<std::unique_ptr<MarbleManiaObstacle>>& GetObstacles() const { return obstacles_; }
     float GetFinishLine() const { return finishLineY_; }
 
@@ -79,15 +79,14 @@ private:
     Vector2D worldMax_;
     float finishLineY_;
     float finishLineOffset_;
-    unsigned int mapSeed_;
 
     GamePhase phase_ = GamePhase::PLACEMENT;
 
-    std::map<Client*, std::unique_ptr<MarbleManiaMarble>> marbles_;
-    std::map<Client*, bool> ready_;
-    // Pre-filled per player in CreatePlayers, so SetPlayerInput (uWS thread) only ever updates an
-    // existing entry and never inserts while Update (timer thread) is iterating it.
-    std::map<Client*, Vector2D> input_;
+    std::map<Client*, std::unique_ptr<MarbleManiaMarble>, ClientIdLess> marbles_;
+    std::map<Client*, bool, ClientIdLess> ready_;
+    // Pre-filled per player in CreatePlayers, so SetPlayerInput (client input) only ever updates an
+    // existing entry and never inserts one for an unknown client.
+    std::map<Client*, Vector2D, ClientIdLess> input_;
 
     std::vector<std::unique_ptr<MarbleManiaObstacle>> obstacles_;
 

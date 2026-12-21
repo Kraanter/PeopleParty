@@ -6,6 +6,5 @@
 
 inline PartyRepository party_repository;
 inline ClientRepository client_repository;
-inline uWS::Loop* server_loop;
 
 #endif  // GLOBALS_H

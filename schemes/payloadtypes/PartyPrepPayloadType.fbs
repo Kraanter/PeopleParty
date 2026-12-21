@@ -21,6 +21,9 @@ table PartyPrepPlayerInformationPayload {
 table FBMiniGameSetting {
     name: string;
     enabled: bool;
+    // The minigame's player bounds (non-host players), from the backend's minigame registry
+    min_players: int = 1;
+    max_players: int = -1; // -1 = no limit
 }
 
 table PartyPrepSettingsInformationPayload {

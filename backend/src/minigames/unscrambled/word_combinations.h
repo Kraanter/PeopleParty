@@ -3,8 +3,7 @@
 
 #include <vector>
 #include <string>
-#include <random>
-#include <algorithm>
+#include "../../util/random.h"
 
 class Word_Combinations {
 private:
@@ -141,11 +140,12 @@ public:
         if (word_combinations.empty()) {
             load_word_combinations();
         }
-        std::vector<std::vector<std::string>> selected_combinations;
-        std::sample(word_combinations.begin(), word_combinations.end(),
-                    std::back_inserter(selected_combinations),
-                    amount,
-                    std::mt19937{std::random_device{}()});
+        // `amount` random sets: shuffle a copy and keep the first ones
+        std::vector<std::vector<std::string>> selected_combinations = word_combinations;
+        pp::shuffle(selected_combinations.begin(), selected_combinations.end());
+        if (amount >= 0 && selected_combinations.size() > (size_t) amount) {
+            selected_combinations.resize(amount);
+        }
         return selected_combinations;
     }
 };

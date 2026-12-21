@@ -2,10 +2,12 @@
 // Created by itssiem on 5/14/24.
 //
 
-#include <cstdlib>
 #include "crazycounting_entity.h"
+#include "../../util/random.h"
 
-CrazyCounting_Entity::CrazyCounting_Entity() : CrazyCounting_Entity((float)std::rand() / RAND_MAX, (float)std::rand() / RAND_MAX) {
+// Braces, not parentheses: a braced list is evaluated left to right, so x is drawn before y on
+// every compiler (function arguments have no fixed order)
+CrazyCounting_Entity::CrazyCounting_Entity() : CrazyCounting_Entity{(float) pp::random_unit(), (float) pp::random_unit()} {
 }
 
 CrazyCounting_Entity::CrazyCounting_Entity(float x, float y) {

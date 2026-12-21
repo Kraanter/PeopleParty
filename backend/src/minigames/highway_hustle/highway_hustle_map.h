@@ -3,7 +3,6 @@
 
 #include <map>
 #include <vector>
-#include <cstdlib>
 #include <algorithm>
 #include "moving_entity.h"
 #include "obstacle_entity.h"
@@ -21,7 +20,7 @@ private:
     int last_obstacle_spawned = 0; // the last time an obstacle was spawned (when above ± 1000 it will spawn 1)
     std::vector<int> y_positions = {15, 100, 190, 280, 365, 455}; // lanes in wich the obstacles can spawn
 public:
-    std::map<Client*, Moving_Entity*> players;
+    std::map<Client*, Moving_Entity*, ClientIdLess> players;
     std::vector<Obstacle_Entity*> obstacles;
 public:
     HighwayHustle_Map() { HighwayHustle_Map(0, 0); };

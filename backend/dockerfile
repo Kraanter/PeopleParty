@@ -17,18 +17,21 @@ COPY CMakeLists.txt .
 COPY conanfile.txt .
 
 RUN conan profile detect
-RUN conan install . --output-folder=build --build=missing --settings=build_type=Debug
+
+# Release (optimised, asserts compiled out) for the published images; docker-compose-dev.yml
+# passes Debug to keep the asserts and debug info locally
+ARG BUILD_TYPE=Release
+RUN conan install . --output-folder=build --build=missing --settings=build_type=${BUILD_TYPE}
 
 WORKDIR /app/build
-RUN cmake .. -DCMAKE_TOOLCHAIN_FILE=conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
+RUN cmake .. -DCMAKE_TOOLCHAIN_FILE=conan_toolchain.cmake -DCMAKE_BUILD_TYPE=${BUILD_TYPE}
 
 WORKDIR /app
-RUN cmake --build build/. 
+RUN cmake --build build/. --target PeopleParty-Backend
 
 FROM alpine:3.17.0
 RUN apk update && \
     apk add --no-cache \
     libstdc++
-COPY --from=build /app/src/minigames /src/minigames
 COPY --from=build /app/build/PeopleParty-Backend /build/PeopleParty-Backend
 CMD ["./build/PeopleParty-Backend"]

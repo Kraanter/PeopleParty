@@ -1,10 +1,35 @@
 #include "websocket.h"
 
+#include <cstdlib>
+
 #include "client.h"
 #include "util/flatbuffer/flatbuffer_message_builder.h"
 #include "util/globals.h"
 #include "util/socketdata.h"
 #include "util/connection.h"
+#include "util/game_loop.h"
+#include "dev/scenario_director.h"
+#include "dev/scenarios/scenarios.h"
+
+// Dev only: the scenario every hosted party plays (PP_SCENARIO=<name>), else nullptr. Production
+// never sets the variable.
+const Scenario *live_scenario = nullptr;
+
+// Resolves PP_SCENARIO once at startup. An unknown name stops the server with the list of names.
+void load_live_scenario() {
+  const char *name = std::getenv("PP_SCENARIO");
+  if (name == nullptr || *name == '\0') return;
+
+  live_scenario = find_scenario(name);
+  if (live_scenario == nullptr) {
+    std::cout << "unknown PP_SCENARIO '" << name << "', available:";
+    for (const Scenario &scenario : all_scenarios()) std::cout << " " << scenario.name;
+    std::cout << std::endl;
+    std::exit(1);
+  }
+  std::cout << "scenario mode: every hosted party plays " << live_scenario->name
+            << " (press Start; Start again after the leaderboard replays it)" << std::endl;
+}
 
 void send_heart_beats() {
   std::vector<Party*> parties = party_repository.GetParties();
@@ -25,16 +50,20 @@ void end_party(int party_id) {
   if (!party_repository.contains(party_id)) return;
   party_repository[party_id]->stop_game();
   party_repository.RemoveParty(party_id);
+  // Every timer of the party's states is gone now; a count that keeps growing means a finished
+  // state left a timer running
+  std::cout << "party " << party_id << " ended, " << GameLoop::timer_count() << " timers left (all parties)" << std::endl;
 }
 
-// Runs on the uWS loop thread (deferred from sweep_timer). Removes players, and destroys the
-// party of a host, whose socket has been detached for longer than the grace period.
+// A GameLoop task (every second, on the loop thread). Removes players, and destroys the party of a
+// host, whose socket has been detached for longer than the grace period.
 void sweep_detached_clients() {
   auto now = std::chrono::steady_clock::now();
   std::vector<int> expired_players;
   std::vector<int> expired_parties;
 
-  for (Client *client : client_repository.Find([](Client *c) { return c->detached; })) {
+  // Scenario bots are never detached; skip them anyway, they have no socket to come back on
+  for (Client *client : client_repository.Find([](Client *c) { return c->detached && !c->scripted; })) {
     auto detached_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - client->detached_at).count();
     if (client->isHost) {
       if (detached_ms >= HOST_RECONNECT_GRACE && client->party != nullptr) {
@@ -58,17 +87,8 @@ void sweep_detached_clients() {
   }
 }
 
-WebSocket::WebSocket() { 
-  timer.setInterval([this]() { send_heart_beats(); }, HEARTBEAT_INTERVAL);
-  sweep_timer.setInterval([]() {
-    if (server_loop != nullptr) server_loop->defer(sweep_detached_clients);
-  }, 1 SECONDS);
+WebSocket::WebSocket() {
   this->init();
-}
-
-WebSocket::~WebSocket() {
-  timer.clear();
-  sweep_timer.clear();
 }
 
 void send_host_message(WS *ws) {
@@ -135,7 +155,38 @@ bool is_numeric(const std::string &s) {
   return !s.empty() && std::all_of(s.begin(), s.end(), ::isdigit);
 }
 
+bool parse_room_code(const std::string &room, int &party_id) {
+  // A longer number would make std::stoi throw, and an uncaught exception ends the server
+  if (!is_numeric(room) || room.size() > 6) return false;
+  party_id = std::stoi(room);
+  return true;
+}
+
+// The port to listen on: PP_PORT if set (the test runner gives every backend its own port),
+// otherwise DEFAULT_PORT, which nginx and the compose files expect
+int listen_port() {
+  const char *value = std::getenv("PP_PORT");
+  if (value == nullptr || *value == '\0') return DEFAULT_PORT;
+
+  char *end = nullptr;
+  long port = std::strtol(value, &end, 10);
+  if (*end != '\0' || port < 1 || port > 65535) {
+    std::cout << "invalid PP_PORT '" << value << "', using " << DEFAULT_PORT << std::endl;
+    return DEFAULT_PORT;
+  }
+  return (int) port;
+}
+
 void WebSocket::init() {
+  // One thread for everything: the timer on this thread's uWS loop (the one the App below runs on)
+  // drives every game's tick and these tasks
+  load_live_scenario();
+  GameLoop::start();
+  GameLoop::every(HEARTBEAT_INTERVAL, send_heart_beats);
+  GameLoop::every(1 SECONDS, sweep_detached_clients);
+
+  const int port = listen_port();
+
   uWS::SSLApp()
       // Catch all route
       .any("/*", [](auto *res, auto *req) {
@@ -155,20 +206,28 @@ void WebSocket::init() {
                 std::string room = std::string(req->getParameter("room"));
                 std::string name = std::string(req->getParameter("name"));
 
-                if (room == "" || !is_numeric(room) || name == "" ) {
+                int party_id = 0;
+                if (!parse_room_code(room, party_id) || name == "") {
                   res->writeStatus("400");
                   res->write("Invalid parameters");
                   res->end();
                   return;
                 }
 
-                 int party_id = std::stoi(room);
-
                  if(!party_repository.contains(party_id)) {
                      res->writeStatus("400");
                      res->write("Invalid room code");
                      res->end();
                      return;
+                 }
+
+                 // A scenario party replays one scripted game: a real player would change it
+                 Game *party_game = party_repository[party_id]->game;
+                 if (party_game != nullptr && party_game->scenario() != nullptr) {
+                   res->writeStatus("400");
+                   res->write("Scenario party, joining is disabled");
+                   res->end();
+                   return;
                  }
 
                  bool uniuqeName = true;
@@ -240,6 +299,9 @@ void WebSocket::init() {
 
                  send_host_message(ws);
                  p->start_game();
+                 if (live_scenario != nullptr) {
+                   p->game->attach_scenario(*live_scenario);
+                 }
                },
            .message =
                [](auto *ws, std::string_view message, uWS::OpCode opCode) {
@@ -259,14 +321,13 @@ void WebSocket::init() {
                  std::string room = std::string(req->getParameter("room"));
                  std::string token = std::string(req->getParameter("token"));
 
-                 if (!is_numeric(room) || room.size() > 6 || token.empty()) {
+                 int party_id = 0;
+                 if (!parse_room_code(room, party_id) || token.empty()) {
                    res->writeStatus("400");
                    res->write("Invalid parameters");
                    res->end();
                    return;
                  }
-
-                 int party_id = std::stoi(room);
                  Client *match = nullptr;
                  if (party_repository.contains(party_id)) {
                    for (Client *client : party_repository[party_id]->get_clients()) {
@@ -325,11 +386,12 @@ void WebSocket::init() {
                [](auto *ws, int code, std::string_view /*message*/) {
                  detach_client(ws, code);
                }})
-      .listen(7899,
-              [](auto *listen_socket) {
-                server_loop = uWS::Loop::get();
+      .listen(port,
+              [port](auto *listen_socket) {
                 if (listen_socket) {
-                  std::cout << "Listening on port " << 7899 << std::endl;
+                  std::cout << "Listening on port " << port << std::endl;
+                } else {
+                  std::cout << "failed to listen on port " << port << std::endl;
                 }
               })
       .run();

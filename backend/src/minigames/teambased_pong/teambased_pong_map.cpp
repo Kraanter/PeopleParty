@@ -1,6 +1,6 @@
 #include "teambased_pong_map.h"
+#include "../../util/random.h"
 #include <cmath>
-#include <random>
 
 void PongContactListener::PreSolve(b2Contact* contact, const b2Manifold* oldManifold) {
     if (!ball) return;
@@ -141,13 +141,8 @@ void TeambasedPong_Map::ResetBall() {
     ball_->SetTransform(b2Vec2(0.0f, 0.0f), 0.0f);
     
     // Random angle between -45 and 45 degrees, going left or right
-    std::random_device rd;
-    std::mt19937 gen(rd());
-    std::uniform_real_distribution<float> angle_dist(-0.785f, 0.785f); // -45 to 45 degrees in radians
-    std::uniform_int_distribution<int> direction_dist(0, 1);
-    
-    float angle = angle_dist(gen);
-    float direction = direction_dist(gen) == 0 ? 1.0f : -1.0f;
+    float angle = pp::random_float(-0.785f, 0.785f); // -45 to 45 degrees in radians
+    float direction = pp::random_int(0, 1) == 0 ? 1.0f : -1.0f;
     
     float vx = std::cos(angle) * ToPhysicsScale(BALL_INITIAL_SPEED) * direction;
     float vy = std::sin(angle) * ToPhysicsScale(BALL_INITIAL_SPEED);

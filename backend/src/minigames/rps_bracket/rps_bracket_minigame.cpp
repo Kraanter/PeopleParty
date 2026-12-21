@@ -5,48 +5,26 @@
 #include <cmath>
 #include "rps_bracket_minigame.h"
 #include "../../game.h"
+#include "../../util/random.h"
 
-RPSBracket_MiniGame::RPSBracket_MiniGame(Game *game) : MiniGame(game) {
-    min_players = 2;
-    max_players = 64;
+RPSBracket_MiniGame::RPSBracket_MiniGame(Game *game) : MiniGame(game, 500 MILLISECONDS) {
+    result_duration = 5 SECONDS;
 }
 
-RPSBracket_MiniGame::~RPSBracket_MiniGame() {
-    timer.clear();
-    result_timer.clear();
-}
-
-void RPSBracket_MiniGame::start_minigame() {
-    for ( auto client : game->get_clients()) {
-        if (client->isHost) continue;
-        players.push_back(client);
-    }
+void RPSBracket_MiniGame::on_start() {
+    players = MiniGame::players();
     if (players.size() < 2) {
-        finished();
+        // Nothing to play: an empty result screen
+        end_game();
         return;
     }
     create_matches(players);
-    timer.setInterval([this]() { update(update_interval); }, update_interval);
     send_players_update();
-}
-
-void RPSBracket_MiniGame::pause() {
-    timer.pause();
-    result_timer.pause();
-    introduction_timer.pause();
-}
-
-void RPSBracket_MiniGame::resume() {
-    timer.resume();
-    result_timer.resume();
-    introduction_timer.resume();
 }
 
 void RPSBracket_MiniGame::create_matches(std::vector<Client *> players) {
     // shuffle the players
-    auto rd = std::random_device{};
-    auto rng = std::default_random_engine{rd()};
-    std::shuffle(players.begin(), players.end(), rng);
+    pp::shuffle(players.begin(), players.end());
     
     const int pn = players.size();
     const int rn = (int) ceil(log2(pn));
@@ -111,9 +89,19 @@ void RPSBracket_MiniGame::evaluate_match(RPS_Match* match) {
         return;
     }
 
+    // A player removed from the party (reconnect grace expired) forfeits; if both are gone, the
+    // coin flip below decides as for two idle players
+    if (match->player1->removed != match->player2->removed) {
+        Client* loser = match->player1->removed ? match->player1 : match->player2;
+        match->winner = match->player1->removed ? match->player2 : match->player1;
+        minigame_result.push(loser);
+        promote_winners();
+        return;
+    }
+
     // If both players have not made a choice, randomly select a winner
     if (match->player1_choice == NONE && match->player2_choice == NONE) {
-        if (rand() % 2 == 0) {
+        if (pp::random_int(0, 1) == 0) {
             match->winner = match->player1;
             minigame_result.push(match->player2);
         } else {
@@ -209,7 +197,9 @@ void RPSBracket_MiniGame::update_matches(int delta_time) {
             continue;
         }
 
-        if (match.remaining_time <= 0 || (match.player1_choice != RPS_Choice::NONE && match.player2_choice != RPS_Choice::NONE)) {
+        // A removed player's match is decided at once, not after its 12 s
+        if (match.remaining_time <= 0 || (match.player1_choice != RPS_Choice::NONE && match.player2_choice != RPS_Choice::NONE) ||
+            match.player1->removed || match.player2->removed) {
             evaluate_match(&match);
         }
 
@@ -217,11 +207,11 @@ void RPSBracket_MiniGame::update_matches(int delta_time) {
     }
 }
 
-void RPSBracket_MiniGame::update(int delta_time) {
+void RPSBracket_MiniGame::on_tick(int delta_time) {
     if (matches[0].winner != nullptr) {
         minigame_result.push(matches[0].winner);
-        start_result();
-        timer.clear();
+        // No return: the rest of this last tick still sends the host the final bracket
+        end_game();
     }
     update_matches(delta_time);
     send_host_update();
@@ -240,31 +230,12 @@ void RPSBracket_MiniGame::send_host_update() {
     }
     auto matchesbuf = builder.CreateVector(matchesvec);
     auto payload = CreateRPSBracketHostPayload(builder, matchesbuf);
-    auto gamestate = CreateMiniGamePayloadType(builder, builder.CreateString(get_camel_case_name()), GameStateType_RPSBracketHost, GameStatePayload_RPSBracketHostPayload, payload.Union());
-    game->party->send_gamestate([](Client* client) { return client->party->host == client; }, builder, gamestate.Union());
+    send([](Client* client) { return client->party->host == client; }, builder, payload);
 }
 
-void RPSBracket_MiniGame::start_introduction() {
-    const int introduction_interval = 500 MILLISECONDS;
-    introduction_timer.setInterval([this]() {
-        introduction_update(introduction_interval);
-    }, introduction_interval);
-}
-
-void RPSBracket_MiniGame::introduction_update(int dt) {
-    introduction_time -= dt;
-    if (introduction_time <= 0) {
-        introduction_timer.clear();
-        start_minigame();
-        return;
-    }
-    send_minigame_introduction(get_camel_case_name(), introduction_time, get_display_name(), get_description());
-}
-
-void RPSBracket_MiniGame::start_result() {
-    result_timer.setTimeout([this]() {
-        finished();
-    }, 5 SECONDS);
+void RPSBracket_MiniGame::send_results() {
+    // No result payload: the final bracket, sent by the last on_tick, stays on screen. Never call
+    // getMinigameResult() here, it pops the bracket stack (and this runs again on every resume).
 }
 
 std::vector<std::pair<Client *, int>> RPSBracket_MiniGame::getMinigameResult() {
@@ -318,6 +289,15 @@ void RPSBracket_MiniGame::process_input(const MiniGamePayloadType *payload, Clie
     }
 }
 
+const Client* RPSBracket_MiniGame::current_opponent(const Client* player) const {
+    for (const RPS_Match& match : matches) {
+        if (match.winner != nullptr || match.player1 == nullptr || match.player2 == nullptr) continue;
+        if (match.player1 == player) return match.player2;
+        if (match.player2 == player) return match.player1;
+    }
+    return nullptr;
+}
+
 void RPSBracket_MiniGame::send_players_update() {
     for (auto match : matches) {
         // also only send when match remaining time is under 10, gives time to show the previous match result
@@ -336,16 +316,14 @@ void RPSBracket_MiniGame::send_match_update(const RPS_Match match) {
         auto winner = builder.CreateString(match.winner != nullptr ? match.winner->name : "");
         auto opponent_name = match.player2 != nullptr ? match.player2->name : "";
         auto payload = CreateRPSBracketPlayerPayload(builder, (FB_RPSChoice) match.player1_choice, (FB_RPSChoice) match.player2_choice, builder.CreateString(opponent_name), winner, match.remaining_time);
-        auto gamestatePayload = CreateMiniGamePayloadType(builder, builder.CreateString(get_camel_case_name()), GameStateType_RPSBracketPlayer, GameStatePayload_RPSBracketPlayerPayload, payload.Union());
-        this->game->party->send_gamestate([match](Client* c){ return c->client_id == match.player1->client_id;}, builder, gamestatePayload.Union());
+        send([match](Client* c){ return c->client_id == match.player1->client_id;}, builder, payload);
     }
     if (match.player2 != nullptr) {
         flatbuffers::FlatBufferBuilder builder;
         auto winner = builder.CreateString(match.winner != nullptr ? match.winner->name : "");
         auto opponent_name = match.player1 != nullptr ? match.player1->name : "";
         auto payload = CreateRPSBracketPlayerPayload(builder, (FB_RPSChoice) match.player2_choice, (FB_RPSChoice) match.player1_choice, builder.CreateString(opponent_name), winner, match.remaining_time);
-        auto gamestatePayload = CreateMiniGamePayloadType(builder, builder.CreateString(get_camel_case_name()), GameStateType_RPSBracketPlayer, GameStatePayload_RPSBracketPlayerPayload, payload.Union());
-        this->game->party->send_gamestate([match](Client* c){ return c->client_id == match.player2->client_id;}, builder, gamestatePayload.Union());
+        send([match](Client* c){ return c->client_id == match.player2->client_id;}, builder, payload);
     }
 }
 
