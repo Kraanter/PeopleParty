@@ -15,7 +15,8 @@ it's small and inside the task, otherwise add it here.
 - **Order:** most harmful first. Number the entries again when one is added or removed; code
   comments refer to an entry by game and title, not by number alone.
 - **Remove** a bug's entry once it's fixed (git history keeps it), and do the clean-up its "When
-  fixed" line lists.
+  fixed" line lists. If the bug is in the latest release, the fix gets a line in
+  `docs/changelogs.md` (`CLAUDE.md`, "The changelog").
 - **Not here:** a screen failing a frontend visual check. It goes in that suite's known-issues ledger
   (`frontend/tests/visual/known-issues.json`). Nor a soft warning or a review finding on a screen
   that meets the spec: `docs/ui-suggestions.md`.

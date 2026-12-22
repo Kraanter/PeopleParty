@@ -45,6 +45,10 @@ schedules yet: deferred upgrades, test infrastructure, product questions and sma
 
 ## Follow-ups
 
+- **Game logos.** Highway Hustle, Marble Mania, Right on Time, Shell Shuffle, Teambased Pong and
+  Unscrambled have no `{gameName}Logo.svg` in `frontend/public/assets/games/{gameName}/`, so
+  their settings tile shows the name as text and their introduction shows no logo.
+  `npm run check:minigames` warns about each one.
 - **Start with no minigame enabled** (backend phase 4): the lobby's Start button is disabled only
   without players. With every minigame off, the backend ignores Start and the host gets no
   feedback.

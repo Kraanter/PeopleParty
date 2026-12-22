@@ -886,6 +886,7 @@ Then follow the **`verify-ui` skill** with `npm run test:visual -- --game {key}`
       the report lists none as "never matched".
 - [ ] `./build/Tests` is green on the plain and ASan builds; `npm run check:minigames` passes.
 - [ ] `verify-ui` is done: no hard failure of the game's own, and only shared-cause ledger entries.
+- [ ] The game has its line under "Unreleased" → "New minigames" in `docs/changelogs.md`.
 - [ ] Your report to the owner has the rubric review and any bugs added to `docs/known-bugs.md`.
 
 ## Common pitfalls

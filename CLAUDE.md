@@ -22,8 +22,9 @@ read first, and pitfalls:
 4. **Finishing** — only when the owner says the game is finished (after playing it on real phones):
    `create-minigame-backend` Part 2 removes `local_only` and adds the tests (the `_basic` and
    `_crowd` scenarios, a row in `backend/tests/minigame-test-cases.h`, the spec §3 and
-   `tests/visual/screens.ts` rows), then the `verify-ui` skill runs the visual suite on the game.
-   Never write a game's tests while it's still `local_only`
+   `tests/visual/screens.ts` rows), then the `verify-ui` skill runs the visual suite on the game,
+   and the game gets its line in `docs/changelogs.md`. Never write a game's tests while it's still
+   `local_only`
 
 Schemas must be created and built (`npm run build:macos`/`build:nix`/`build:windows`) before the
 backend/frontend skills can reference the generated `GameStateType_`/`GameStateType` enum values.
@@ -51,6 +52,23 @@ it like this:
 - **A soft warning or a review finding** (a screen that meets the spec but could look or work
   better) isn't a bug either. On a screen your task changed, fix it unless it needs the owner's
   call; anything else goes in `docs/ui-suggestions.md`, in the format that file describes.
+
+## The changelog
+
+`docs/changelogs.md` collects, release by release, what players and the host notice; the owner
+writes each production release's notes from it. A session adds a line under "Unreleased", in that
+file's format and for players, when it:
+
+- **finishes a minigame** (it leaves `local_only`): "New minigames". A `local_only` game is never
+  listed;
+- **adds or changes something a player or the host sees:** "New features" or "Changes";
+- **fixes a bug that is in the latest release:** "Bug fixes". Check it against the release tag
+  (`git describe --tags --abbrev=0 origin/main`, then `git show <tag>:<path>`): a bug introduced
+  since that release and fixed again is left out.
+
+One short line per item, similar fixes merged (owner: keep it uncluttered). Internal work (refactors,
+tests, tooling, docs, the visual suite) gets no line of its own; work that makes the game more
+reliable is covered by one "Stability improvements" line.
 
 ## Architecture
 
@@ -612,7 +630,8 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
 `docker-compose.yml` · CI `.github/workflows/frontend-checks.yml`, `backend-tests.yml` · name-coupling check
 `scripts/check-minigame-names.mjs` · chaos client and sanitizer runner `scripts/chaos-client/`
 
-**Open bugs**: `docs/known-bugs.md` · **UI suggestions** (soft warnings, review findings and
+**Open bugs**: `docs/known-bugs.md` · **Changelog** (per release, for the owner's release notes):
+`docs/changelogs.md` · **UI suggestions** (soft warnings, review findings and
 real-device checks for the owner): `docs/ui-suggestions.md` · **Backlog** (open items no plan
 schedules: deferred upgrades, product questions, follow-ups): `docs/backlog.md` · **Archived plans**
 (done, kept for reference, the frontend fix plan's F phases included): `docs/archive/`
