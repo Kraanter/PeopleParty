@@ -55,8 +55,9 @@ export interface InPageResult {
 
 // H3 before the auto-scroll sampling, which needs the clock (checks.ts finishes it)
 export interface H3Scan {
-  unresolved: string[] // names not visible and whole, not in a scroll container, not on a canvas hook
-  autoScroll: string[] // those of them inside a data-auto-scroll container
+  unresolved: string[] // names not visible and whole, not reachable by scrolling, not on a canvas hook
+  autoScroll: string[] // those of them inside a data-auto-scroll container, or all of them while an
+  // animated canvas (a data-auto-scroll container with data-rendered-names) is on screen
   counted: number // the data-overflow-count and data-hidden-count on screen
   canvasNoHook: boolean // a canvas is on screen without data-rendered-names
   where: Offender[] // per unresolved name: where it is (its text is the name)
@@ -351,6 +352,60 @@ export function auditPage(input: AuditInput): AuditOutput {
   const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   type NameState = 'visible' | 'scroll' | 'auto' | 'hidden' | 'absent'
   const RANK: Record<NameState, number> = { visible: 4, scroll: 3, auto: 2, hidden: 1, absent: 0 }
+  // H3(c): a name not visible and whole is reachable only through the box that hides it. For each
+  // of its line boxes not shown whole, the innermost clip that cuts it must be a scroll container
+  // that is itself whole on screen (no clip outside it and no screen edge cuts its box) and can
+  // scroll along each axis it cuts (its scroll size exceeds its client size). A scroll container
+  // that grows with its rows never scrolls: a name it holds that a box further out cuts is hidden
+  // (owner, 2026-12-21).
+  const userScrollable = (v: string) => v === 'auto' || v === 'scroll'
+  // An ellipsis cuts a text at its end: the right in a left-to-right box, the left in a right-to-left
+  // one (an Arabic or Hebrew name in a dir="auto" box). Its start side must be shown whole
+  const startShown = (box: Element, shown: Rect, full: Rect) =>
+    cs(box).direction === 'rtl'
+      ? Math.abs(shown.r - full.r) <= TOL
+      : Math.abs(shown.x - full.x) <= TOL
+  const reachableByScroll = (rects: Rect[], clips: Clip[]): boolean =>
+    rects.length > 0 &&
+    rects.every((r) => {
+      const v = clipRect(r, clips, false)
+      if (v && same(v, r) && !outside(v)) return true
+      for (let i = 0; i < clips.length; i++) {
+        const inner = clipRect(r, clips.slice(0, i), false)
+        if (!inner) return false
+        const clip = clips[i]
+        const box = clientBox(clip.el)
+        const cutX = clip.x && (inner.x < box.x - TOL || inner.r > box.r + TOL)
+        const cutY = clip.y && (inner.y < box.y - TOL || inner.b > box.b + TOL)
+        if (!cutX && !cutY) continue
+        // Ellipsized: its own text-overflow box cuts it at the end only, which shows it (as above)
+        if (
+          !cutY &&
+          cs(clip.el).textOverflow === 'ellipsis' &&
+          startShown(clip.el, inner, r) &&
+          (cs(clip.el).direction === 'rtl' ? inner.r <= box.r + TOL : inner.x >= box.x - TOL)
+        )
+          continue
+        // The box that hides it: it must be a scroll container, whole on screen, that scrolls
+        if (!clip.scroll) return false
+        const shown = clipRect(box, clips.slice(i + 1), false)
+        if (!shown || !same(shown, box) || outside(box)) return false
+        const s = cs(clip.el)
+        if (
+          cutX &&
+          !(userScrollable(s.overflowX) && clip.el.scrollWidth > clip.el.clientWidth + TOL)
+        )
+          return false
+        if (
+          cutY &&
+          !(userScrollable(s.overflowY) && clip.el.scrollHeight > clip.el.clientHeight + TOL)
+        )
+          return false
+        return true
+      }
+      // Past the screen with no box clipping it: nothing to scroll
+      return false
+    })
   const scanName = (name: string): { state: NameState; where: Element | null } => {
     const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(name)}(?![\\p{L}\\p{N}])`, 'gu')
     let best: { state: NameState; where: Element | null } = { state: 'absent', where: null }
@@ -364,7 +419,7 @@ export function auditPage(input: AuditInput): AuditOutput {
           t.parent
         )
         let state: NameState = 'hidden'
-        const ellipsis = t.clips.some((c) => c.x && cs(c.el).textOverflow === 'ellipsis')
+        const ellipsis = t.clips.find((c) => c.x && cs(c.el).textOverflow === 'ellipsis')
         const whole =
           rects.length > 0 &&
           rects.every((r) => {
@@ -373,15 +428,14 @@ export function auditPage(input: AuditInput): AuditOutput {
             if (same(v, r)) return true
             // Ellipsized: cut at the end only, by a text-overflow: ellipsis box
             return (
-              ellipsis &&
-              Math.abs(v.x - r.x) <= TOL &&
+              !!ellipsis &&
+              startShown(ellipsis.el, v, r) &&
               Math.abs(v.y - r.y) <= TOL &&
               Math.abs(v.b - r.b) <= TOL
             )
           })
         if (whole) state = 'visible'
-        else if (t.clips.some((c) => c.scroll && intersect(clientBox(c.el), VIEWPORT) !== null))
-          state = 'scroll'
+        else if (reachableByScroll(rects, t.clips)) state = 'scroll'
         else if (t.parent.closest('[data-auto-scroll]')) state = 'auto'
         if (RANK[state] > RANK[best.state]) best = { state, where: t.parent }
         if (best.state === 'visible') return best
@@ -390,11 +444,30 @@ export function auditPage(input: AuditInput): AuditOutput {
     return best
   }
 
+  // The names an animated canvas draws now: a shown [data-auto-scroll][data-rendered-names] container
+  // (H3(b) for a canvas, owner 2026-12-21), whose list H3 samples until the screen changes
+  const animatedCanvasNames = (): Set<string> => {
+    const drawn = new Set<string>()
+    for (const hook of document.querySelectorAll('[data-auto-scroll][data-rendered-names]')) {
+      if (!shown(hook)) continue
+      try {
+        const list: unknown = JSON.parse(hook.getAttribute('data-rendered-names') ?? '[]')
+        if (Array.isArray(list)) for (const name of list) drawn.add(String(name))
+      } catch {
+        // a malformed hook draws no names
+      }
+    }
+    return drawn
+  }
+
   if (input.mode === 'names') {
+    const drawn = animatedCanvasNames()
     return {
       results: [],
       h3: null,
-      visibleNames: input.names.filter((name) => scanName(name).state === 'visible'),
+      visibleNames: input.names.filter(
+        (name) => drawn.has(name) || scanName(name).state === 'visible'
+      ),
       mainHeadingPx: 0
     }
   }
@@ -560,6 +633,10 @@ export function auditPage(input: AuditInput): AuditOutput {
       const v = clipRect(toRect(canvas.getBoundingClientRect()), clipsOf(canvas, false), false)
       return v !== null && area(intersect(v, VIEWPORT) ?? { x: 0, y: 0, r: 0, b: 0 }) > 2500
     })
+    // An animated canvas may draw a name later: every name still missing is sampled (H3(b))
+    const animatedCanvas = [
+      ...document.querySelectorAll('[data-auto-scroll][data-rendered-names]')
+    ].some((hook) => shown(hook))
     const unresolved: string[] = []
     const autoScroll: string[] = []
     const where: Offender[] = []
@@ -568,7 +645,7 @@ export function auditPage(input: AuditInput): AuditOutput {
       const { state, where: at } = scanName(name)
       if (state === 'visible' || state === 'scroll') continue
       unresolved.push(name)
-      if (state === 'auto') autoScroll.push(name)
+      if (state === 'auto' || animatedCanvas) autoScroll.push(name)
       const inDom = (root?.textContent ?? '').includes(name)
       where.push({
         path: at ? pathOf(at) : inDom ? '(in the DOM, not shown)' : '(not rendered)',
@@ -577,9 +654,11 @@ export function auditPage(input: AuditInput): AuditOutput {
         detail:
           state === 'auto'
             ? 'in an auto-scroll list, not on screen yet'
-            : state === 'hidden'
-              ? 'clipped or off-screen'
-              : undefined
+            : animatedCanvas
+              ? 'not drawn on the auto-scrolling canvas yet'
+              : state === 'hidden'
+                ? 'clipped or off-screen'
+                : undefined
       })
     }
     h3 = { unresolved, autoScroll, counted, canvasNoHook, where }

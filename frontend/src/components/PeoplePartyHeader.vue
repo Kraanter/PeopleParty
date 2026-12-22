@@ -38,7 +38,7 @@ const hostName = computed(() => window.location.host)
 </script>
 <template>
   <div
-    class="w-[95%] mx-auto bg-white grid grid-cols-3 grid-rows-1 rounded-lg mt-2 mb-8 px-4 max-h-20 h-full text-2xl justify-center items-center cartoonShadow"
+    class="w-[95%] shrink-0 mx-auto bg-white grid grid-cols-3 grid-rows-1 rounded-lg mt-2 mb-4 px-4 h-20 text-2xl justify-center items-center cartoonShadow"
   >
     <p>
       Join now at <span class="font-bold">{{ hostName }}</span>
@@ -48,7 +48,7 @@ const hostName = computed(() => window.location.host)
     </div>
     <div class="grid grid-cols-2 grid-rows-1 justify-center items-center">
       <div class="h-full col-span-1 mr-8">
-        <PartyButton btnClass="text-xxl" @click="togglePauseGame">
+        <PartyButton btnClass="text-2xl" @click="togglePauseGame">
           <span v-if="!websocketStore.isPaused">Pause</span>
           <span v-if="websocketStore.isPaused">Resume</span>
         </PartyButton>

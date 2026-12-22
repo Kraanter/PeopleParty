@@ -26,17 +26,18 @@ const timeIsLow = computed(() => timeLeft.value < 15 * 1000)
 </script>
 <template>
   <n-card :theme-overrides="{ paddingMedium: '1em' }">
-    <div class="flex items-center">
+    <div class="flex items-center text-4xl">
+      <!-- Sized by the text (em), inside the card's padding -->
       <img
         src="/assets/clock.svg"
-        class="size-24 -m-8 mr-2"
+        class="size-[1.5em] -my-[0.25em] mr-2 shrink-0"
         :class="{
           'animate-wiggle-fast': timeIsLow && recentlyChanged,
           'animate-wiggle-slow': !timeIsLow && recentlyChanged
         }"
       />
       <span
-        class="text-4xl font-bold"
+        class="font-bold"
         :class="{ 'animate-pulse': timeLeft < 5 * 1000, 'text-primary': timeIsLow }"
       >
         {{ formatMilliseconds(timeLeft) }}</span

@@ -44,7 +44,7 @@ const JOIN_PAGES: [string, (s: Session) => Promise<void | Pick<ReplayRecord, 'en
     }
   ],
   [
-    // No name policy yet (an F phase): this records what a 17-character name does today
+    // Past the name policy's 16 characters (docs/ui-requirements.md §2): the form says so and hides Join
     'join-name-17',
     async (s) => {
       await s.openJoinForm(CODE, SIXTEEN + 'W')

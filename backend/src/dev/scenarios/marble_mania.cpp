@@ -34,7 +34,7 @@ Scenario marble_mania_basic() {
     s.inputs.push_back({.player = 1, .at = 3000, .build = marble_mania::lock()});
     s.inputs.push_back({.player = 2, .at = 4000, .build = marble_mania::lock()});
     // Recorded with PP_SCENARIO_PRINT=1 (macOS arm64, seed 2026)
-    s.expected_placements = {{"Bob", 1}, {"Cat", 2}, {"Ann", 3}, {"Dan", 4}};
+    s.expected_placements = {{"Bob", 1}, {"Ann", 2}, {"Cat", 3}, {"Dan", 4}};
     return s;
 }
 
@@ -55,10 +55,10 @@ Scenario marble_mania_crowd() {
     }
     // Recorded with PP_SCENARIO_PRINT=1 (macOS arm64, seed 2026)
     s.expected_placements = {
-        {"Noor", 1}, {"李小龍", 2}, {"O'Brien", 3}, {"Sam", 4},
-        {"Daan", 5}, {"Anne-Sophie vd B", 6}, {"Maximilian Jr. 3", 7}, {"Ål", 8},
-        {"Bo", 9}, {"WWWWWWWWWWWWWWWW", 10}, {"Zoë 🎉", 11}, {"محمد", 12},
-        {"Lotte", 13}, {"Jérôme Lefèvre", 14}, {"🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥", 15}, {"Tim", 16},
+        {"李小龍", 1}, {"Ål", 2}, {"Noor", 3}, {"WWWWWWWWWWWWWWWW", 4},
+        {"Zoë 🎉", 5}, {"🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥🔥", 6}, {"Maximilian Jr. 3", 7}, {"Lotte", 8},
+        {"Anne-Sophie vd B", 9}, {"Jérôme Lefèvre", 10}, {"Tim", 11}, {"O'Brien", 12},
+        {"Daan", 13}, {"Bo", 14}, {"محمد", 15}, {"Sam", 16},
     };
     return s;
 }

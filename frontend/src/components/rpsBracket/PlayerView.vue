@@ -16,6 +16,7 @@ import { ref } from 'vue'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { NCard } from 'naive-ui'
 import PartyButton from '../PartyButton.vue'
+import PlayerName from '@/components/shared/PlayerName.vue'
 import type { MinigameView } from '@/components/MinigameView'
 import { readPayload } from '@/util/readPayload'
 
@@ -108,8 +109,8 @@ function update(payload: MiniGamePayloadType) {
       playerData.value = {
         choice: (input.choice() || 0) as RPSChoice,
         opponentChoice: (input.opponentChoice() || 0) as RPSChoice,
-        opponentName: decodeURI(input.opponentName() || ''),
-        winner: decodeURI(input.winner() || ''),
+        opponentName: input.opponentName() || '',
+        winner: input.winner() || '',
         time_left: Number(input.remainingTime())
       }
     }
@@ -157,145 +158,132 @@ function isResultScreen() {
 defineExpose({ update } satisfies MinigameView)
 </script>
 <template>
-  <template v-if="viewState == ViewState.Introduction">
-    <div class="flex flex-col m-2 text-center gap-4 h-full justify-center items-center">
-      <div class="w-full flex justify-center px-8">
-        <div>
-          <TimeComponent :timeLeft="intro.time_left" />
-        </div>
-      </div>
-      <div>
-        <div class="w-full h-full mt-16">
-          <p class="text-4xl text-white">{{ intro.description }}</p>
-        </div>
-      </div>
+  <div
+    v-if="viewState == ViewState.Introduction"
+    class="flex flex-col p-2 text-center gap-4 h-full min-h-0 justify-center items-center"
+  >
+    <div class="shrink-0">
+      <TimeComponent :timeLeft="intro.time_left" />
     </div>
-  </template>
-  <template v-else-if="viewState === ViewState.MiniGame && playerData">
-    <div class="flex flex-col m-2 text-center gap-4 h-full">
-      <div
-        v-if="
-          !showMatchResultBool &&
-          playerData.winner != '' &&
-          playerData.winner != playerData.opponentName
-        "
-      >
-        <span class="text text-white text-2xl mr-4">Waiting for opponent...</span>
+    <p class="text-4xl text-white">{{ intro.description }}</p>
+  </div>
+  <div
+    v-else-if="viewState === ViewState.MiniGame && playerData"
+    class="h-full min-h-0 flex flex-col p-2 text-center gap-4"
+  >
+    <p
+      v-if="
+        !showMatchResultBool &&
+        playerData.winner != '' &&
+        playerData.winner != playerData.opponentName
+      "
+      class="my-auto text-white text-2xl"
+    >
+      Waiting for opponent...
+    </p>
+    <p
+      v-else-if="!showMatchResultBool && playerData.winner != ''"
+      class="my-auto text-white text-2xl"
+    >
+      You are eliminated<br />
+      from this tournament.
+    </p>
+    <template v-else>
+      <!-- The opponent: both screens -->
+      <div class="shrink-0 w-full min-w-0">
+        <p class="text-2xl text-white">Opponent:</p>
+        <PlayerName :name="playerData.opponentName" class="text-5xl text-primary" />
       </div>
-      <div v-else-if="!showMatchResultBool && playerData.winner != ''">
-        <span class="text text-white text-2xl mr-4"
-          >You are eliminated<br />
-          from this tournement.</span
+      <!-- Won or lost: the result screen only -->
+      <template v-if="isResultScreen() && showMatchResultBool">
+        <p
+          v-if="playerData.winner != '' && playerData.winner != playerData.opponentName"
+          class="shrink-0 text-6xl text-primary"
         >
-      </div>
-      <div v-else class="w-full">
-        <!-- top component that shows opponents name //both screens -->
-        <div class="w-full mt-4">
-          <div>
-            <span class="text-2xl text-white">Opponent:</span>
+          You Won!
+        </p>
+        <p v-else-if="playerData.winner != ''" class="shrink-0 text-6xl text-primary">You Lost!</p>
+      </template>
+      <!-- Both choices: the result screen only -->
+      <n-card
+        v-if="isResultScreen()"
+        class="shrink-0 text-2xl text-white w-full"
+        :class="{
+          'background-green':
+            playerData.winner != '' && playerData.winner != playerData.opponentName,
+          'background-red': playerData.winner != '' && playerData.winner == playerData.opponentName
+        }"
+      >
+        <div class="grid grid-cols-2 gap-4 min-w-0">
+          <div class="min-w-0">
+            <p class="text-xl mb-2">You:</p>
+            <div v-if="!Number.isNaN(playerData.choice)">
+              <img
+                class="m-auto size-20 aspect-square"
+                :src="`/assets/games/rpsBracket/${RPSChoiceMap[playerData.choice]?.toLowerCase()}.svg`"
+              />
+              {{ RPSChoiceMap[playerData.choice] }}
+            </div>
           </div>
-          <div>
-            <span class="text-5xl text-primary">{{ playerData.opponentName }}</span>
-          </div>
-        </div>
-        <!-- show if you won or lost //only on result screen -->
-        <div v-if="isResultScreen() && showMatchResultBool" class="w-full mt-20">
-          <div v-if="playerData.winner != '' && playerData.winner != playerData.opponentName">
-            <span class="text-6xl text-primary">You Won!</span>
-          </div>
-          <div v-else-if="playerData.winner != ''">
-            <span class="text-6xl text-primary">You Lost!</span>
-          </div>
-        </div>
-        <!-- card component that shows the outcome of the match //only on result screen -->
-        <div v-if="isResultScreen()" class="mt-16 top-2 right-1 left-1">
-          <n-card
-            class="text-2xl text-white w-full"
-            :class="{
-              'background-green':
-                playerData.winner != '' && playerData.winner != playerData.opponentName,
-              'background-red':
-                playerData.winner != '' && playerData.winner == playerData.opponentName
-            }"
+          <div
+            v-if="
+              (playerData.opponentChoice && playerData.winner != '') ||
+              (playerData.choice != RPSChoice.None &&
+                playerData.choice == playerData.opponentChoice)
+            "
+            class="min-w-0"
           >
-            <div class="flex justify-center items-center gap-10">
-              <div>
-                <p class="text-xl mb-4">You:</p>
-                <div v-if="!Number.isNaN(playerData.choice)">
-                  <img
-                    class="m-auto size-32 aspect-square"
-                    :src="`/assets/games/rpsBracket/${RPSChoiceMap[playerData.choice]?.toLowerCase()}.svg`"
-                  />
-                  {{ RPSChoiceMap[playerData.choice] }}
-                </div>
-              </div>
-              <div
-                v-if="
-                  (playerData.opponentChoice && playerData.winner != '') ||
-                  (playerData.choice != RPSChoice.None &&
-                    playerData.choice == playerData.opponentChoice)
-                "
-              >
-                <p class="text-xl mb-4">{{ playerData.opponentName }}:</p>
-                <div v-if="!Number.isNaN(playerData.opponentChoice)">
-                  <img
-                    class="m-auto size-32 aspect-square"
-                    :src="`/assets/games/rpsBracket/${RPSChoiceMap[playerData.opponentChoice]?.toLowerCase()}.svg`"
-                  />
-                  {{ RPSChoiceMap[playerData.opponentChoice] }}
-                </div>
-              </div>
-            </div>
-          </n-card>
-        </div>
-        <!-- time component //only on match screen-->
-        <div v-if="!isResultScreen()" class="mt-16 w-full">
-          <div class="flex justify-center items-center">
-            <div v-if="playerData.time_left > 0">
-              <TimeComponent :timeLeft="playerData.time_left" />
+            <p class="text-xl mb-2 flex justify-center min-w-0">
+              <PlayerName :name="playerData.opponentName" /><span class="shrink-0">:</span>
+            </p>
+            <div v-if="!Number.isNaN(playerData.opponentChoice)">
+              <img
+                class="m-auto size-20 aspect-square"
+                :src="`/assets/games/rpsBracket/${RPSChoiceMap[playerData.opponentChoice]?.toLowerCase()}.svg`"
+              />
+              {{ RPSChoiceMap[playerData.opponentChoice] }}
             </div>
           </div>
         </div>
-        <!-- choice buttons //only on match screen -->
-        <div v-if="!isResultScreen()" class="w-full mt-36 px-4">
-          <div class="grid grid-cols-3 gap-4">
-            <div v-for="(choice, i) in RPSMap" :key="choice">
-              <PartyButton
-                :disabled="playerData.winner != ''"
-                btnClass="m-2 !text-lg"
-                :cndClass="{
-                  '!bg-sky-400': i == playerData.choice,
-                  'bg-primary': i != playerData.choice
-                }"
-                @click="player_action(i)"
-              >
-                <img
-                  class="size-12 m-auto"
-                  :src="`/assets/games/rpsBracket/${choice.toLowerCase()}.svg`"
-                />
-                {{ choice }}
-              </PartyButton>
-            </div>
-          </div>
-        </div>
-        <!-- outcome text (eliminated or waiting on next match to start) //only on result screen -->
-        <div class="w-full flex mt-4 px-4 justify-center items-center">
-          <div v-if="playerData.winner != '' && playerData.winner != playerData.opponentName">
-            <span class="text text-white text-3xl mr-4">
-              <div>Waiting for next</div>
-              <div>match to start!</div>
-            </span>
-          </div>
-          <div v-else-if="playerData.winner != ''">
-            <span class="text text-white text-3xl mr-4">
-              <div>You are eliminated</div>
-              <div>from this tournement.</div>
-            </span>
-          </div>
+      </n-card>
+      <!-- The timer and the choices: the match screen only, the choices at the bottom -->
+      <div
+        v-if="!isResultScreen() && playerData.time_left > 0"
+        class="shrink-0 flex justify-center"
+      >
+        <TimeComponent :timeLeft="playerData.time_left" />
+      </div>
+      <div v-if="!isResultScreen()" class="mt-auto shrink-0 w-full grid grid-cols-3 gap-4 px-2">
+        <div v-for="(choice, i) in RPSMap" :key="choice">
+          <PartyButton
+            :disabled="playerData.winner != ''"
+            btnClass="py-2 !text-lg"
+            :cndClass="{
+              '!bg-sky-400': i == playerData.choice,
+              'bg-primary': i != playerData.choice
+            }"
+            @click="player_action(i)"
+          >
+            <img
+              class="size-12 m-auto"
+              :src="`/assets/games/rpsBracket/${choice.toLowerCase()}.svg`"
+            />
+            {{ choice }}
+          </PartyButton>
         </div>
       </div>
-    </div>
-  </template>
+      <!-- What happens next: the result screen -->
+      <p
+        v-if="playerData.winner != '' && playerData.winner != playerData.opponentName"
+        class="mt-auto shrink-0 text-white text-3xl"
+      >
+        Waiting for next<br />match to start!
+      </p>
+      <p v-else-if="playerData.winner != ''" class="mt-auto shrink-0 text-white text-3xl">
+        You are eliminated<br />from this tournament.
+      </p>
+    </template>
+  </div>
 </template>
 <style scoped>
 .background-green {

@@ -42,24 +42,19 @@ export function parseUnscrambledPlayerPayload(data: MiniGamePayloadType): Unscra
   }
 }
 
-export function parseUnscrambledRoundResults(
-  data: MiniGamePayloadType,
-  clientName: string = ''
-): UnscrambledRoundResults {
+export function parseUnscrambledRoundResults(data: MiniGamePayloadType): UnscrambledRoundResults {
   const miniGameResultPayload = readPayload(data, UnscrambledRoundResultPayload)
 
   const results: UnscrambledRoundResultPair[] = []
   for (let i = 0; i < miniGameResultPayload.resultsLength(); i++) {
     const result = miniGameResultPayload.results(i)
     if (!result) continue
-    if (clientName == '' || result.name() == clientName) {
-      results.push({
-        name: decodeURI(result.name() || ''),
-        submitted: result.submitted(),
-        guess: result.guess(),
-        time_taken: Number(result.timeTaken())
-      })
-    }
+    results.push({
+      name: result.name() || '',
+      submitted: result.submitted(),
+      guess: result.guess(),
+      time_taken: Number(result.timeTaken())
+    })
   }
 
   return {
@@ -78,7 +73,7 @@ export function parseUnscrambledResults(data: MiniGamePayloadType): UnscrambledR
     if (!result) continue
 
     results.push({
-      name: decodeURI(result.name() || ''),
+      name: result.name() || '',
       correct: result.correct(),
       time_taken: Number(result.timeTaken()),
       placement: result.placement()

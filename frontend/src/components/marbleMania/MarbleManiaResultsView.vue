@@ -1,7 +1,8 @@
 <script lang="ts" setup>
 import { ref, watch } from 'vue'
-import { Graphics, Text, TextStyle, CanvasTextMetrics } from 'pixi.js'
-import { useGameCanvas } from '@/composables/pixi'
+import { Graphics, Text, TextStyle } from 'pixi.js'
+import { useGameCanvas, fitText } from '@/composables/pixi'
+import { useRenderedNames } from '@/composables/useRenderedNames'
 import type { MarbleManiaResult } from './MarbleManiaModels'
 
 const props = defineProps<{
@@ -52,12 +53,8 @@ function lighten(color: number): number {
   )
 }
 
-function getCenteredTextPosition(text: string, x: number, style: TextStyle): number {
-  const metrics = CanvasTextMetrics.measureText(text, style)
-  return x - metrics.width / 2
-}
-
 const containerRef = ref<HTMLElement | null>(null)
+const report = useRenderedNames(containerRef)
 
 // Fully static — built once when results arrive, never redrawn afterward.
 const canvas = useGameCanvas({
@@ -67,6 +64,12 @@ const canvas = useGameCanvas({
   render: () => {}
 })
 
+// One column up to 8 players, else two columns of up to 8. A row is the ordinal, the marble, the
+// name (cut to fit) and the time, right-aligned. Past 16, a "+M more" under the columns.
+const MAX_ROWS = 8
+const MARGIN = 20
+const TIME_WIDTH = 110
+
 function buildScene(result: MarbleManiaResult) {
   const bg = new Graphics()
   bg.rect(0, 0, VIEWPORT_WIDTH, VIEWPORT_HEIGHT).fill({ color: 0x1a1a1a, alpha: 0.8 }).stroke({
@@ -75,48 +78,69 @@ function buildScene(result: MarbleManiaResult) {
   })
   canvas.root.addChild(bg)
 
-  result.results.forEach((r, idx) => {
-    const marbleX = VIEWPORT_WIDTH / 2 - 180
-    const marbleY = 50 + idx * 60
-    const marbleRadius = 16
-    const color = props.getPlayerColor(r.name)
-    const border = darken(color)
-    const highlight = lighten(color)
+  const all = result.results
+  const columns = all.length <= MAX_ROWS ? 1 : 2
+  const shown = all.slice(0, MAX_ROWS * columns)
+  const hidden = all.length - shown.length
+  const rows = Math.min(MAX_ROWS, Math.ceil(shown.length / columns))
+  const pitch = Math.min(60, (VIEWPORT_HEIGHT - 80) / Math.max(1, rows))
+  const columnWidth =
+    columns === 1 ? VIEWPORT_WIDTH * 0.75 : (VIEWPORT_WIDTH - MARGIN * 3) / columns
 
+  shown.forEach((r, idx) => {
+    const column = Math.floor(idx / rows)
+    const left =
+      columns === 1 ? (VIEWPORT_WIDTH - columnWidth) / 2 : MARGIN + column * (columnWidth + MARGIN)
+    const right = left + columnWidth
+    const y = 40 + pitch * ((idx % rows) + 0.5)
+
+    const ordinal = new Text({ text: `${formatOrdinals(r.placement)}.`, style: timeStyle })
+    ordinal.anchor.set(0, 0.5)
+    ordinal.position.set(left, y)
+    canvas.root.addChild(ordinal)
+
+    const marbleRadius = 16
+    const marbleX = left + 55 + marbleRadius
+    const color = props.getPlayerColor(r.name)
     const marbleGfx = new Graphics()
-    marbleGfx.circle(marbleX, marbleY, marbleRadius).fill(color).stroke({ width: 2, color: border })
     marbleGfx
-      .circle(marbleX - marbleRadius * 0.3, marbleY - marbleRadius * 0.3, marbleRadius * 0.3)
-      .fill({ color: highlight, alpha: 0.6 })
+      .circle(marbleX, y, marbleRadius)
+      .fill(color)
+      .stroke({ width: 2, color: darken(color) })
+    marbleGfx
+      .circle(marbleX - marbleRadius * 0.3, y - marbleRadius * 0.3, marbleRadius * 0.3)
+      .fill({ color: lighten(color), alpha: 0.6 })
     canvas.root.addChild(marbleGfx)
 
-    const nameText = new Text({
-      text: `${formatOrdinals(r.placement)}. ${r.name}`,
-      style: r.has_finished ? nameStyle : nameStyleUnfinished
-    })
-    nameText.position.set(150, 25 + idx * 60)
+    const nameLeft = marbleX + marbleRadius + 12
+    const nameText = new Text({ text: '', style: r.has_finished ? nameStyle : nameStyleUnfinished })
+    fitText(nameText, r.name, right - TIME_WIDTH - 10 - nameLeft)
+    nameText.anchor.set(0, 0.5)
+    nameText.position.set(nameLeft, y)
     canvas.root.addChild(nameText)
 
-    if (r.has_finished) {
-      const label = `Time: ${r.time_to_finish.toFixed(2)}s`
-      const timeText = new Text({ text: label, style: timeStyle })
-      timeText.position.set(
-        getCenteredTextPosition(label, VIEWPORT_WIDTH / 2 - 100, timeStyle),
-        50 + idx * 60
-      )
-      canvas.root.addChild(timeText)
-    } else {
-      const label = 'Did not finish'
-      const dnfText = new Text({ text: label, style: dnfStyle })
-      dnfText.position.set(
-        getCenteredTextPosition(label, VIEWPORT_WIDTH / 2 - 100, dnfStyle),
-        50 + idx * 60
-      )
-      canvas.root.addChild(dnfText)
-    }
+    const timeText = new Text({
+      text: r.has_finished ? `${r.time_to_finish.toFixed(2)}s` : 'Did not finish',
+      style: r.has_finished ? timeStyle : dnfStyle
+    })
+    timeText.anchor.set(1, 0.5)
+    timeText.position.set(right, y)
+    canvas.root.addChild(timeText)
   })
 
+  if (hidden > 0) {
+    const more = new Text({ text: `+${hidden} more`, style: nameStyle })
+    more.anchor.set(0.5, 0.5)
+    more.position.set(VIEWPORT_WIDTH / 2, VIEWPORT_HEIGHT - 20)
+    canvas.root.addChild(more)
+  }
+
   canvas.invalidate()
+  // The test hook (spec §5, H3): every name drawn, and the players counted by "+M more"
+  report(
+    shown.map((r) => r.name),
+    hidden
+  )
 }
 
 // A reactive prop, not a push()-via-ref call — results are sent exactly once, with no retry

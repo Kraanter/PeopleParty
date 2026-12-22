@@ -7,15 +7,27 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   click: []
+  // The moment the finger or mouse goes down (pointerdown), not on release: for a button whose
+  // timing counts, as launch_party's Launch!. A click adds the time the press is held.
+  press: []
 }>()
 
 const handleClick = () => {
   if (props.disabled) return
   emit('click')
 }
+
+const handlePress = () => {
+  if (props.disabled) return
+  emit('press')
+}
 </script>
 <template>
-  <div @click="handleClick" class="button-wrapper cursor-pointer h-full w-full">
+  <div
+    @click="handleClick"
+    @pointerdown="handlePress"
+    class="button-wrapper cursor-pointer h-full w-full"
+  >
     <!-- style="margin-top: -0.5rem; padding-top: 0.5rem;" -->
 
     <button

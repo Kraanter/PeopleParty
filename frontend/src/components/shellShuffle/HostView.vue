@@ -21,8 +21,10 @@ import { ShellShufflePhase } from './ShellShuffleModels'
 import ShellShuffleGameView from './ShellShuffleGameView.vue'
 import type { MinigameView } from '@/components/MinigameView'
 import { readPayload } from '@/util/readPayload'
+import AutoScrollList from '@/components/shared/AutoScrollList.vue'
+import PlayerName from '@/components/shared/PlayerName.vue'
 
-const props = defineProps<{
+defineProps<{
   width: number
   height: number
 }>()
@@ -64,6 +66,52 @@ const podium = computed(() => {
     rest: groups.slice(3).flatMap((g) => g.players) // everyone beyond the 3rd distinct group
   }
 })
+
+// The three steps, left to right: their colours and sizes (rem, under the host scale)
+const STEPS = [
+  {
+    slot: 1,
+    nameColor: 'text-gray-200',
+    namesWidth: 'w-72',
+    cup: '#9ca3af',
+    cupClass: 'w-28 h-32',
+    rim: '#6b7280',
+    rimClass: 'w-32 h-5',
+    base: '#374151',
+    baseClass: 'w-40 h-24',
+    ordinalClass: 'text-3xl text-gray-300'
+  },
+  {
+    slot: 0,
+    nameColor: 'text-yellow-300',
+    namesWidth: 'w-80',
+    cup: '#d97706',
+    cupClass: 'w-32 h-36',
+    rim: '#92400e',
+    rimClass: 'w-36 h-6',
+    base: '#4b3a14',
+    baseClass: 'w-44 h-32',
+    ordinalClass: 'text-4xl text-yellow-300'
+  },
+  {
+    slot: 2,
+    nameColor: 'text-amber-600',
+    namesWidth: 'w-72',
+    cup: '#b45309',
+    cupClass: 'w-28 h-28',
+    rim: '#78350f',
+    rimClass: 'w-32 h-5',
+    base: '#374151',
+    baseClass: 'w-40 h-[4.5rem]',
+    ordinalClass: 'text-3xl text-amber-700'
+  }
+]
+const podiumSteps = computed(() =>
+  STEPS.flatMap((step) => {
+    const group = podium.value.slots[step.slot]
+    return group ? [{ ...step, group }] : []
+  })
+)
 
 // ─── Ordinal formatting ───────────────────────────────────────────────────────
 
@@ -124,113 +172,77 @@ defineExpose({ update } satisfies MinigameView)
     <ShellShuffleGameView ref="gameViewRef" :round-result="roundResult" />
   </template>
 
-  <template v-else-if="viewState === ViewState.Results">
-    <div class="flex flex-col w-full h-full bg-black text-white overflow-hidden">
-      <!-- Title -->
-      <div class="text-center text-4xl font-bold text-yellow-300 pt-5 pb-2 shrink-0">
-        Shell Shuffle Results
-      </div>
+  <div
+    v-else-if="viewState === ViewState.Results"
+    class="flex flex-col w-full h-full min-h-0 bg-black text-white overflow-hidden"
+  >
+    <div class="shrink-0 text-center text-4xl font-bold text-yellow-300 pt-5 pb-2">
+      Shell Shuffle Results
+    </div>
 
-      <!-- Podium area: 2nd (left) — 1st (center) — 3rd (right) -->
-      <div class="flex items-end justify-center gap-6 px-12 flex-1 min-h-0">
-        <!-- 2nd distinct placement — silver, left -->
-        <div v-if="podium.slots[1]" class="flex flex-col items-center">
-          <div class="flex flex-col items-center gap-0.5 mb-2 max-w-36">
-            <div
-              v-for="p in podium.slots[1]?.players ?? []"
-              :key="p.name"
-              class="text-2xl font-bold text-gray-200 text-center truncate max-w-full"
-            >
-              {{ p.name }}
-            </div>
-            <div v-if="!podium.slots[1]" class="text-base text-gray-600">—</div>
-          </div>
-          <div
-            class="w-20 h-24 rounded-b-lg"
-            style="background: #9ca3af; clip-path: polygon(15% 0%, 85% 0%, 100% 100%, 0% 100%)"
-          ></div>
-          <div class="w-24 h-4 rounded" style="background: #6b7280"></div>
-          <div
-            class="w-32 rounded-t-md flex flex-col items-center justify-end pb-3 gap-1"
-            style="height: 80px; background: #374151"
-          >
-            <div class="text-2xl font-bold text-gray-300">
-              {{ podium.slots[1] ? formatOrdinals(podium.slots[1].placement) : '' }}
-            </div>
-          </div>
-        </div>
-
-        <!-- 1st distinct placement — gold, center, tallest -->
-        <div v-if="podium.slots[0]" class="flex flex-col items-center">
-          <div class="flex flex-col items-center gap-0.5 mb-2 max-w-40">
-            <div
-              v-for="p in podium.slots[0]?.players ?? []"
-              :key="p.name"
-              class="text-2xl font-bold text-yellow-300 text-center truncate max-w-full"
-            >
-              {{ p.name }}
-            </div>
-            <div v-if="!podium.slots[0]" class="text-lg text-gray-600">—</div>
-          </div>
-          <div
-            class="w-24 h-28 rounded-b-lg"
-            style="background: #d97706; clip-path: polygon(15% 0%, 85% 0%, 100% 100%, 0% 100%)"
-          ></div>
-          <div class="w-28 h-5 rounded" style="background: #92400e"></div>
-          <div
-            class="w-36 rounded-t-md flex flex-col items-center justify-end pb-3 gap-1"
-            style="height: 120px; background: #4b3a14"
-          >
-            <div class="text-3xl font-bold text-yellow-300">
-              {{ podium.slots[0] ? formatOrdinals(podium.slots[0].placement) : '' }}
-            </div>
-          </div>
-        </div>
-
-        <!-- 3rd distinct placement — bronze, right -->
-        <div v-if="podium.slots[2]" class="flex flex-col items-center">
-          <div class="flex flex-col items-center gap-0.5 mb-2 max-w-36">
-            <div
-              v-for="p in podium.slots[2]?.players ?? []"
-              :key="p.name"
-              class="text-2xl font-bold text-amber-600 text-center truncate max-w-full"
-            >
-              {{ p.name }}
-            </div>
-            <div v-if="!podium.slots[2]" class="text-base text-gray-600">—</div>
-          </div>
-          <div
-            class="w-20 h-20 rounded-b-lg"
-            style="background: #b45309; clip-path: polygon(15% 0%, 85% 0%, 100% 100%, 0% 100%)"
-          ></div>
-          <div class="w-24 h-4 rounded" style="background: #78350f"></div>
-          <div
-            class="w-32 rounded-t-md flex flex-col items-center justify-end pb-3 gap-1"
-            style="height: 56px; background: #374151"
-          >
-            <div class="text-2xl font-bold text-amber-700">
-              {{ podium.slots[2] ? formatOrdinals(podium.slots[2].placement) : '' }}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Remaining players (beyond 3rd distinct placement) -->
-      <div v-if="podium.rest.length > 0" class="px-8 pb-4 shrink-0 h-max overflow-y-auto">
-        <div
-          v-for="r in podium.rest"
-          :key="r.name"
-          class="flex items-center gap-3 border-b border-white border-opacity-10 py-2"
+    <!-- The podium: 2nd (left), 1st (center), 3rd (right); a shared place stacks its names -->
+    <div class="flex-1 min-h-0 flex items-end justify-center gap-10 px-12">
+      <div
+        v-for="step in podiumSteps"
+        :key="step.slot"
+        class="min-h-0 max-h-full flex flex-col items-center"
+      >
+        <AutoScrollList
+          class="max-h-[9rem] mb-2 text-3xl font-bold"
+          :class="[step.namesWidth, step.nameColor]"
+          :items="step.group.players"
+          :item-key="(player) => player.name"
+          list-class="flex flex-col items-center gap-0.5"
         >
-          <span class="text-gray-400 font-bold w-10 text-right">{{
-            formatOrdinals(r.placement)
-          }}</span>
-          <span class="flex-1 text-lg text-gray-200">{{ r.name }}</span>
-          <span class="text-sm text-gray-500"
-            >{{ r.rounds_survived }} round{{ r.rounds_survived !== 1 ? 's' : '' }}</span
-          >
+          <template #item="{ item: player }">
+            <PlayerName :name="player.name" class="text-center" />
+          </template>
+        </AutoScrollList>
+        <div
+          class="shrink-0 rounded-b-lg"
+          :class="step.cupClass"
+          :style="{
+            background: step.cup,
+            clipPath: 'polygon(15% 0%, 85% 0%, 100% 100%, 0% 100%)'
+          }"
+        ></div>
+        <div
+          class="shrink-0 rounded"
+          :class="step.rimClass"
+          :style="{ background: step.rim }"
+        ></div>
+        <div
+          class="shrink-0 rounded-t-md flex flex-col items-center justify-end pb-3"
+          :class="step.baseClass"
+          :style="{ background: step.base }"
+        >
+          <div class="font-bold" :class="step.ordinalClass">
+            {{ formatOrdinals(step.group.placement) }}
+          </div>
         </div>
       </div>
     </div>
-  </template>
+
+    <!-- Everyone past the third place -->
+    <AutoScrollList
+      v-if="podium.rest.length > 0"
+      class="shrink-0 max-h-[40%] px-8 pb-4"
+      :items="podium.rest"
+      :item-key="(player) => player.name"
+      list-class="flex flex-col"
+    >
+      <template #item="{ item: player }">
+        <div class="flex items-center gap-3 border-b border-white border-opacity-10 py-2 min-w-0">
+          <span
+            class="w-16 shrink-0 text-right text-2xl font-bold text-gray-400 whitespace-nowrap"
+            >{{ formatOrdinals(player.placement) }}</span
+          >
+          <PlayerName :name="player.name" class="flex-1 text-2xl text-gray-200" />
+          <span class="shrink-0 whitespace-nowrap text-xl text-gray-500"
+            >{{ player.rounds_survived }} round{{ player.rounds_survived !== 1 ? 's' : '' }}</span
+          >
+        </div>
+      </template>
+    </AutoScrollList>
+  </div>
 </template>

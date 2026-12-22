@@ -132,10 +132,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
     openSocket(baseUrl + '/host')
   }
 
+  /** Join a party. `name` is the plain name the form checked (util/playerName.ts); the URL carries it
+   * percent-encoded, and the backend decodes it once, then sends it plain in every message. */
   function join(roomId: string, name: string) {
     clientName.value = name
     pendingJoinRoom = roomId
-    openSocket(baseUrl + `/join/${roomId}/${name}`)
+    openSocket(baseUrl + `/join/${roomId}/${encodeURIComponent(name)}`)
   }
 
   /** Resume the session stored for this tab (after a reload). Returns false if there is none. */
@@ -354,9 +356,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
         break
       }
       case MessageType.Join: {
-        viewStore.setViewState(ViewState.PartyPrep)
         const joinPayload = readUnion((t) => receivedMessage.payload(t), JoinPayloadType)
         if (joinPayload.success()) {
+          viewStore.setViewState(ViewState.PartyPrep)
           session = {
             room: pendingJoinRoom,
             token: joinPayload.sessionToken() || '',
@@ -393,7 +395,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
         const payload = readUnion((t) => receivedMessage.payload(t), ConnectionPayloadType)
         connectionNotices.value.push({
           id: nextNoticeId++,
-          name: decodeURI(payload.name() || ''),
+          name: payload.name() || '',
           state: payload.state()
         })
         break
@@ -427,7 +429,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
             )
             const names = []
             for (let i = 0; i < payload.playersLength(); i++) {
-              names.push({ name: decodeURI(payload.players(i)?.name() ?? '') })
+              names.push({ name: payload.players(i)?.name() ?? '' })
             }
 
             viewStore.setViewData(names.filter((p) => p && !!p.name))
@@ -445,7 +447,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
               if (!setting) continue
 
               minigames.push({
-                name: decodeURI(setting.name() || ''),
+                name: setting.name() || '',
                 enabled: setting.enabled(),
                 min_players: setting.minPlayers(),
                 max_players: setting.maxPlayers(),
@@ -493,7 +495,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
             const newEntries: LeaderboardPlayer[] = []
             for (let i = 0; i < payload.leaderboardLength(); i++) {
               newEntries.push({
-                name: decodeURI(payload.leaderboard(i)?.name() ?? ''),
+                name: payload.leaderboard(i)?.name() ?? '',
                 position: Number(payload.leaderboard(i)?.position()) ?? 0,
                 score: Number(payload.leaderboard(i)?.score()) ?? 0,
                 deltaScore: Number(payload.leaderboard(i)?.deltaScore()) ?? 0,
@@ -505,7 +507,7 @@ export const useWebSocketStore = defineStore('websocket', () => {
             for (let i = 0; i < payload.voteSkippedLength(); i++) {
               const submittedString = payload.voteSkipped(i)
               if (submittedString === null) continue
-              voteSkippedPlayers.push(decodeURI(submittedString))
+              voteSkippedPlayers.push(submittedString)
             }
             console.log(
               'vote skipped players',

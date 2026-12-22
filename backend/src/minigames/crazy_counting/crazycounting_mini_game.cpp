@@ -152,7 +152,10 @@ void CrazyCounting_MiniGame::on_tick(int delta_time) {
     }
 
     if (all_submitted || countdown.expired()) {
-        end_game();
+        // The host's "Submitted" list gets the last submitter first (end_game restarts countdown),
+        // and the linger keeps that frame on screen before the results replace it
+        send_entities();
+        end_game(2 SECONDS);
         return;
     }
 

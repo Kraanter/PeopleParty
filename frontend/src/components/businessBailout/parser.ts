@@ -34,12 +34,13 @@ export function parseBusinessBailoutHostPayload(payload: MiniGamePayloadType) {
   const bailed_players: BailedPlayer[] = []
   for (let i = 0; i < bbhp.bailedPlayersLength(); i++) {
     const bailedPlayer = bbhp.bailedPlayers(i)
-    const name = decodeURI(bailedPlayer?.name() ?? '')
-    const time = bailedPlayer?.time()
-    const value = bailedPlayer?.value()
-    if (name && time && value) bailed_players.push({ name, time, value })
+    if (!bailedPlayer) continue
+    // Every player is listed; one who hasn't sold yet has value 0 (the backend's own "not sold"; a
+    // sale at price 0 reads the same: docs/known-bugs.md, business_bailout "a sale at price 0 ...")
+    const value = bailedPlayer.value()
+    if (value <= 0) continue
+    bailed_players.push({ name: bailedPlayer.name() || '', time: bailedPlayer.time(), value })
   }
-  bailed_players.filter((bailedPlayer) => bailedPlayer.name && bailedPlayer.time)
 
   return {
     value,
@@ -57,7 +58,7 @@ export function parseBusinessBailoutResultPayload(payload: MiniGamePayloadType) 
     const submittedString = bbhp.results(i)
     if (submittedString === null) continue
     newSubmittedPlayers.push({
-      name: decodeURI(submittedString.name() || ''),
+      name: submittedString.name() || '',
       time: submittedString.time(),
       value: submittedString.value()
     })

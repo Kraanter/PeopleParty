@@ -16,7 +16,7 @@ class Client;
 // A scenario: one minigame played by scripted bots that live inside the backend, from a fixed seed,
 // with timed inputs and the placements it should produce. The same scenario runs headless in Tests
 // (tests/scenario-test.cpp) and live in a dev backend (PP_SCENARIO=<name>) while the real host page
-// watches. See docs/backend-infrastructure-plan.md, Phase 2c.
+// watches. See docs/archive/backend-infrastructure-plan.md, Phase 2c.
 
 // What a bot's input may read when it is sent: the running minigame (through its public answer
 // accessors, e.g. Unscrambled_MiniGame::correct_guess) and the bot itself
@@ -42,8 +42,8 @@ struct Scenario {
     std::string name;                 // e.g. "launch_party_basic"
     std::string game;                 // snake_case minigame key (the backend folder name)
     std::uint32_t seed = 1;           // pp::seed, set right before the minigame is constructed
-    // The bots, in this order, as a person types them (e.g. "Zoë 🎉"). The director creates each
-    // bot with browser_path_encode(name), the form the join path stores; placements use these names.
+    // The bots, in this order, as a person types them (e.g. "Zoë 🎉"): the plain name a join stores
+    // after decoding its URL (util/player_name.h), so the director creates each bot with it.
     std::vector<std::string> players;
     std::vector<ScenarioInput> inputs;
     std::vector<std::pair<std::string, int>> expected_placements; // name → placement
@@ -55,10 +55,6 @@ struct Scenario {
     bool any_seed = false;
 };
 
-// A name as the backend stores it after a real join: the browser percent-encodes the WebSocket
-// URL's path (frontend confettiStore.ts join: `/join/${roomId}/${name}`), so spaces and non-ASCII
-// arrive as %XX (UTF-8, uppercase hex). Plain ASCII names come back unchanged.
-std::string browser_path_encode(std::string_view name);
 
 // The crowd roster (docs/ui-requirements.md §2): 16 names that cover the worst cases the name
 // policy allows, in this order. A `<game>_crowd` scenario plays the first min(16, max_players).

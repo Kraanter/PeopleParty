@@ -1,8 +1,10 @@
 # Phase 2a + 2b: tick/countdown core and MiniGame lifecycle base
 
+> **Completed** (archived 2026-12-21), with phases 2a and 2b of `docs/archive/backend-infrastructure-plan.md`. Kept for reference.
+
 ## Context
 
-`docs/backend-infrastructure-plan.md` is the source of truth (Recommendations B and C,
+`docs/archive/backend-infrastructure-plan.md` is the source of truth (Recommendations B and C,
 "Prerequisites for determinism"). Phase 1 put all game logic on the uWS loop thread. Phase 2a adds a
 fixed-step tick and a `Countdown` per state, stamps a time-left into every message, and makes state
 transitions happen at safe points (finished states are deleted instead of leaked). Phase 2b builds the
@@ -397,7 +399,7 @@ Recommendation C steps 1–9, plus these concrete rules from the code read:
 - Port `tests/game-loop-test.cpp`'s ThreadTimer cases to `GameLoop::add`/`remove`:
   one-shot, interval, catch-up cap, remove-then-add (the zombie regression), and resolution.
 - Banner at the top of `.claude/skills/create-minigame-backend/SKILL.md`: "lifecycle changed —
-  follow docs/backend-infrastructure-plan.md".
+  follow docs/archive/backend-infrastructure-plan.md".
 - `CLAUDE.md`:
   - Threading: no `ThreadTimer`, and no "`.clear()` every timer";
   - the GameState/MiniGame contract: stages, hooks, `send<T>`, `rank_by`, `pp::rng()`,

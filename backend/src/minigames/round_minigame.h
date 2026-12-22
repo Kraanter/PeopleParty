@@ -26,7 +26,7 @@ struct RoundPlayer {
 enum class RoundStage : std::uint8_t { PLAYING, ROUND_RESULT };
 
 // The round loop six games share, on top of MiniGame's PLAYING stage
-// (docs/backend-infrastructure-plan.md, Recommendation D; docs/phase-3-plan.md):
+// (docs/archive/backend-infrastructure-plan.md, Recommendation D; docs/archive/phase-3-plan.md):
 //   round start   ++current_round, reset `submitted`, countdown stopped, on_round_start(round).
 //                 on_round_tick doesn't run on the tick a round starts.
 //   PLAYING       on_round_tick(dt) every tick; then the round ends when every active player

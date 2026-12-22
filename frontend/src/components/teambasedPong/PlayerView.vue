@@ -25,6 +25,7 @@ import JoystickComponent from '../shared/JoystickComponent.vue'
 import { sendPlayerAction } from '@/util/joystickMessageBuilder'
 import type { MinigameView } from '@/components/MinigameView'
 import { readPayload } from '@/util/readPayload'
+import PlayerName from '@/components/shared/PlayerName.vue'
 
 const websocketStore = useWebSocketStore()
 
@@ -32,6 +33,11 @@ const props = defineProps<{
   width: number
   height: number
 }>()
+
+// The joystick fits the column: at most 200 px, 60 % of its width and 35 % of its height
+const joystickSize = computed(() =>
+  Math.max(80, Math.floor(Math.min(200, props.width * 0.6, props.height * 0.35)))
+)
 
 enum ViewState {
   None,
@@ -227,113 +233,100 @@ defineExpose({
 </script>
 
 <template>
-  <template v-if="viewState == ViewState.Introduction">
-    <div class="flex flex-col m-2 text-center gap-4 h-full justify-center items-center">
-      <div class="w-full flex justify-center px-8">
-        <div>
-          <TimeComponent :timeLeft="intro.time_left" />
-        </div>
-      </div>
-      <div>
-        <div class="w-full h-full mt-16">
-          <p class="text-4xl text-white">{{ intro.description }}</p>
-        </div>
-      </div>
+  <div
+    v-if="viewState == ViewState.Introduction"
+    class="flex flex-col p-2 text-center gap-4 h-full min-h-0 justify-center items-center"
+  >
+    <div class="shrink-0">
+      <TimeComponent :timeLeft="intro.time_left" />
     </div>
-  </template>
+    <p class="text-4xl text-white">{{ intro.description }}</p>
+  </div>
 
-  <template v-else-if="viewState == ViewState.RoundPrep">
-    <div class="flex flex-col items-center justify-center w-full h-full p-6">
-      <div class="text-4xl text-white font-bold mb-6">Round {{ roundPrepData.current_round }}</div>
-      <div class="text-2xl text-white mb-6">
-        Starting in {{ formatTime(roundPrepData.time_left) }}s
-      </div>
-
-      <div :class="[getRoundPrepTeamColor(), 'p-6 rounded-lg mb-4']">
-        <div class="text-3xl text-white font-bold text-center">{{ getRoundPrepTeamName() }}</div>
-      </div>
+  <div
+    v-else-if="viewState == ViewState.RoundPrep"
+    class="flex flex-col items-center justify-center gap-6 w-full h-full min-h-0 p-6"
+  >
+    <div class="text-4xl text-white font-bold">Round {{ roundPrepData.current_round }}</div>
+    <div class="text-2xl text-white">Starting in {{ formatTime(roundPrepData.time_left) }}s</div>
+    <div :class="[getRoundPrepTeamColor(), 'p-6 rounded-lg']">
+      <div class="text-3xl text-white font-bold text-center">{{ getRoundPrepTeamName() }}</div>
     </div>
-  </template>
+  </div>
 
-  <template v-else-if="viewState == ViewState.MiniGame">
-    <div class="flex flex-col h-full w-full justify-center items-center p-4">
-      <!-- Round and Team Info -->
-      <div class="text-3xl text-white mb-4">Round {{ payloadData.current_round }}</div>
-      <div class="text-2xl text-white mb-2">Time: {{ formatTime(payloadData.time_left) }}s</div>
-
-      <div :class="[getTeamColor(), 'p-6 rounded-lg mb-6']">
-        <div class="text-4xl text-white font-bold text-center">{{ getTeamName() }}</div>
-      </div>
-
-      <template v-if="!payloadData.is_still_playing">
-        <div class="text-3xl text-red-500 font-bold mb-4">You've been eliminated!</div>
-      </template>
-
-      <!-- Joystick -->
-      <div class="flex-1 flex items-center justify-center">
-        <JoystickComponent
-          :disabled="!payloadData.is_still_playing"
-          class="no-project-style"
-          :size="200"
-          base-color="lightgray"
-          stick-color="black"
-          :throttle="100"
-          @move="move"
-          @stop="stop"
-        />
-      </div>
-
-      <div class="text-white text-center text-lg mb-4">
-        {{
-          payloadData.is_still_playing
-            ? 'Move the joystick UP/DOWN to control your paddle!'
-            : 'Watch the game on the big screen!'
-        }}
-      </div>
+  <!-- The info on top, the joystick in the rest of the column, sized to it -->
+  <div
+    v-else-if="viewState == ViewState.MiniGame"
+    class="flex flex-col h-full min-h-0 w-full items-center gap-2 p-4 text-center"
+  >
+    <div class="shrink-0 text-3xl text-white">Round {{ payloadData.current_round }}</div>
+    <div class="shrink-0 text-2xl text-white">Time: {{ formatTime(payloadData.time_left) }}s</div>
+    <div :class="[getTeamColor(), 'shrink-0 p-4 rounded-lg']">
+      <div class="text-4xl text-white font-bold">{{ getTeamName() }}</div>
     </div>
-  </template>
-
-  <template v-else-if="viewState == ViewState.RoundResult">
-    <div class="flex flex-col items-center justify-center w-full h-full p-8">
-      <div class="text-5xl text-white font-bold mb-8 text-center">
-        {{ getRoundWinnerText() }}
-      </div>
-
-      <template v-if="roundResult.has_next_round">
-        <div class="text-3xl text-white mb-6">Next Round:</div>
-        <div
-          v-if="isInNextRound()"
-          class="text-4xl text-white font-bold p-6 rounded-lg"
-          :class="[getNextTeamName() === 'Team A (Green)' ? 'bg-green-700' : 'bg-red-700']"
-        >
-          You're in {{ getNextTeamName() }}!
-        </div>
-        <div v-else class="text-3xl text-red-500 font-bold">You've been eliminated!</div>
-      </template>
-      <template v-else>
-        <div class="text-3xl text-white">Game Over!</div>
-      </template>
+    <div v-if="!payloadData.is_still_playing" class="shrink-0 text-3xl text-red-500 font-bold">
+      You've been eliminated!
     </div>
-  </template>
 
-  <template v-else-if="viewState == ViewState.Results">
-    <div
-      v-if="personalResult"
-      class="flex flex-col gap-4 w-full h-full justify-center items-center p-4"
+    <div class="flex-1 min-h-0 flex items-center justify-center">
+      <JoystickComponent
+        :disabled="!payloadData.is_still_playing"
+        class="no-project-style"
+        :size="joystickSize"
+        base-color="lightgray"
+        stick-color="black"
+        :throttle="100"
+        @move="move"
+        @stop="stop"
+      />
+    </div>
+
+    <div class="shrink-0 text-white text-lg">
+      {{
+        payloadData.is_still_playing
+          ? 'Move the joystick UP/DOWN to control your paddle!'
+          : 'Watch the game on the big screen!'
+      }}
+    </div>
+  </div>
+
+  <div
+    v-else-if="viewState == ViewState.RoundResult"
+    class="flex flex-col items-center justify-center gap-6 w-full h-full min-h-0 p-8 text-center"
+  >
+    <p
+      v-if="roundResult.round_winner === PongRoundWinner.SINGLE_WINNER"
+      class="flex gap-3 max-w-full min-w-0 whitespace-nowrap text-5xl text-white font-bold"
     >
-      <div class="text-5xl text-white font-bold mb-4">You placed:</div>
-      <div class="text-8xl text-white font-bold mb-6">
-        {{ formatOrdinals(personalResult.placement) }}
-      </div>
+      <PlayerName :name="roundResult.winning_player_name" /><span class="shrink-0">Wins!</span>
+    </p>
+    <p v-else class="text-5xl text-white font-bold">{{ getRoundWinnerText() }}</p>
 
+    <template v-if="roundResult.has_next_round">
+      <div class="text-3xl text-white">Next Round:</div>
       <div
-        class="flex flex-col justify-center items-center bg-gray-800 bg-opacity-70 rounded-lg p-6"
+        v-if="isInNextRound()"
+        class="text-4xl text-white font-bold p-6 rounded-lg"
+        :class="[getNextTeamName() === 'Team A (Green)' ? 'bg-green-700' : 'bg-red-700']"
       >
-        <div class="text-2xl text-white mb-2">Rounds Won:</div>
-        <div class="text-6xl text-white font-bold">{{ personalResult.rounds_won }}</div>
+        You're in {{ getNextTeamName() }}!
       </div>
-    </div>
-  </template>
-</template>
+      <div v-else class="text-3xl text-red-500 font-bold">You've been eliminated!</div>
+    </template>
+    <div v-else class="text-3xl text-white">Game Over!</div>
+  </div>
 
-<style scoped></style>
+  <div
+    v-else-if="viewState == ViewState.Results && personalResult"
+    class="flex flex-col gap-4 w-full h-full min-h-0 justify-center items-center p-4"
+  >
+    <div class="text-5xl text-white font-bold">You placed:</div>
+    <div class="text-7xl text-white font-bold mb-4">
+      {{ formatOrdinals(personalResult.placement) }}
+    </div>
+    <div class="flex flex-col justify-center items-center bg-gray-800 bg-opacity-70 rounded-lg p-6">
+      <div class="text-2xl text-white mb-2">Rounds Won:</div>
+      <div class="text-6xl text-white font-bold">{{ personalResult.rounds_won }}</div>
+    </div>
+  </div>
+</template>

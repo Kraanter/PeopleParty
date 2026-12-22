@@ -3,7 +3,10 @@ table FBRightOnTimeResultPair {
     round_one_diff: long;
     round_two_diff: long;
     round_three_diff: long;
-    average_diff_time: ulong;
+    total_diff: ulong; // the sum of |diff| over the rounds, which the ranking uses
+    round_one_missed: bool; // not pressed in time: that round's diff is its whole target
+    round_two_missed: bool;
+    round_three_missed: bool;
 }
 
 table RightOnTimeResultPayload {

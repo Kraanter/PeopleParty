@@ -6,6 +6,8 @@ import PartyButton from '../PartyButton.vue'
 import { computed, ref, toRefs } from 'vue'
 import type { Player } from '@/stores/confettiStore'
 import PartySettings from './PartySettings.vue'
+import AutoScrollList from '@/components/shared/AutoScrollList.vue'
+import PlayerName from '@/components/shared/PlayerName.vue'
 
 const props = defineProps<{
   partyCode: string
@@ -23,11 +25,11 @@ const emit = defineEmits(['click'])
 </script>
 <template>
   <div class="w-full h-full max-h-full">
-    <div class="grid max-h-full grid-cols-3 gap-x-12 gap-y-4 grid-rows-5 mb-4 pb-8 h-full w-full">
+    <div class="grid max-h-full grid-cols-3 gap-x-12 gap-y-4 grid-rows-5 pb-4 h-full w-full">
       <div class="col-start-2 col-span-2 w-full h-full">
         <PeoplePartyLogo />
       </div>
-      <div class="row-span-5 row-start-1 w-full h-full flex flex-col justify-end gap-4 max-h-full">
+      <div class="row-span-5 row-start-1 w-full h-full min-h-0 flex flex-col justify-between gap-4">
         <div class="grid grid-cols-3 grid-rows-2">
           <div class="row-start-2 col-start-3">
             <PartyButton
@@ -71,23 +73,32 @@ const emit = defineEmits(['click'])
           <PartyButton
             id="startGame"
             @click="emit('click')"
-            btnClass="xl:py-12 py-4 md:py-8"
+            btnClass="py-4 md:py-8"
             :disabled="playerCount < 1"
             >{{ playerCount < 1 ? 'Waiting for players...' : 'Start Game' }}
           </PartyButton>
         </div>
       </div>
       <div
-        class="col-span-2 row-span-4 max-h-full h-full overflow-y-auto backdrop-blur-xl p-4 rounded-3xl"
+        class="col-span-2 row-span-4 h-full min-h-0 flex flex-col backdrop-blur-xl p-4 rounded-3xl"
       >
-        <div v-if="data.length > 0 && !showSettings" class="grid grid-cols-2 gap-4">
-          <n-card v-for="(player, i) in data" :key="i" class="font-bold text-center">
-            <span class="text-2xl">
-              {{ player.name }}
-            </span>
-          </n-card>
-        </div>
-        <div v-else-if="showSettings">
+        <!-- The lobby stays up: a slower cycle than a results screen's -->
+        <AutoScrollList
+          v-if="data.length > 0 && !showSettings"
+          class="flex-1 text-2xl"
+          :items="data"
+          :item-key="(player) => player.name"
+          list-class="grid grid-cols-2 gap-4 pb-2 pr-2"
+          :hold-ms="3000"
+          :pass-ms="8000"
+        >
+          <template #item="{ item: player }">
+            <n-card class="font-bold text-center">
+              <PlayerName :name="player.name" class="text-2xl" />
+            </n-card>
+          </template>
+        </AutoScrollList>
+        <div v-else-if="showSettings" class="flex-1 min-h-0 overflow-y-auto">
           <PartySettings :player-count="playerCount"></PartySettings>
         </div>
         <div v-else class="flex items-center justify-center h-full">

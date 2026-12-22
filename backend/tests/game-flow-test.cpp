@@ -2,7 +2,7 @@
 
 #include "test-party.h"
 
-// Whole-party state flows on virtual time (docs/backend-infrastructure-plan.md, Phase 2a): the
+// Whole-party state flows on virtual time (docs/archive/backend-infrastructure-plan.md, Phase 2a): the
 // order of the states, the leaderboard's countdown and pause, and that every finished state is
 // deleted (GameState::live_count()).
 

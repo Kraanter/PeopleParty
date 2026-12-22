@@ -30,7 +30,7 @@ npm lint
 
 A live reference and regression check for the shared PixiJS composables at
 `src/composables/pixi/` (`useGameCanvas`, `createEntityLayer`, `useSnapshotBuffer`) — built while
-verifying Phase 1 of `docs/frontend-infrastructure-plan.md`, kept as a standing dev tool.
+verifying Phase 1 of `docs/archive/frontend-infrastructure-plan.md`, kept as a standing dev tool.
 
 **Reach it:** with the dev server running (`npm run dev`), open
 `http://localhost:5173/dev/pixi-playground` (port may differ if 5173 is taken). The route only
@@ -53,6 +53,6 @@ counters:
 - After changing anything in `src/composables/pixi/` — re-check all three behaviors above. A
   broken render loop won't show up in `type-check`/`lint`/`format`, only on an actually-running
   page — that's exactly how a real exponential-rendering bug was caught while building this (see
-  the Phase 1 row in `docs/frontend-infrastructure-plan.md` for details).
+  the Phase 1 row in `docs/archive/frontend-infrastructure-plan.md` for details).
 
 **Source:** `src/routes/PixiPlaygroundRoute.vue`, route registered in `src/router/index.ts`.

@@ -20,7 +20,7 @@ export type FixtureFrame = [number, number, string]
 
 export interface FixtureRecipient {
   role: Role
-  name: string // as the backend stores it: browser-encoded for a player
+  name: string // as the backend stores it: plain, as typed (a join decodes its URL once)
   typed?: string // the plain name a person types into the join form
   roster_index?: number
   placement?: number
@@ -57,7 +57,7 @@ export function loadFixture(file: string): Fixture {
   return JSON.parse(fs.readFileSync(file, 'utf8')) as Fixture
 }
 
-// The recipients a fixture is replayed for (docs/test-infrastructure-plan.md T2, "Recipients"): the
+// The recipients a fixture is replayed for (docs/archive/test-infrastructure-plan.md T2, "Recipients"): the
 // host; for basic one player; for crowd the longest name (roster #1), the last place and the middle
 // placement (in an elimination game a player knocked out mid-game, elsewhere mid-table).
 function pickRecipients(fixture: Fixture): { index: number; label: string }[] {
@@ -197,9 +197,7 @@ export function screenKeys(fixture: Fixture, recipient: FixtureRecipient): (stri
 
 // The names every player typed: the party H3 accounts for (docs/ui-requirements.md §3)
 export function playerNames(fixture: Fixture): string[] {
-  return fixture.recipients
-    .filter((r) => r.role === 'player')
-    .map((r) => r.typed ?? decodeURIComponent(r.name))
+  return fixture.recipients.filter((r) => r.role === 'player').map((r) => r.typed ?? r.name)
 }
 
 export interface Checkpoint {

@@ -227,20 +227,25 @@ defineExpose({
         <!-- Vertical progress bar -->
         <div class="flex flex-col items-center">
           <div class="text-white mb-2">Progress</div>
-          <div class="relative w-8 h-64 bg-gray-700 rounded border-2 border-white">
-            <!-- Start marker (at top) -->
-            <div class="absolute w-full h-2 bg-green-500 top-0 rounded"></div>
-            <div class="absolute -right-12 -top-1 text-white text-sm">START</div>
+          <!-- The bar, with START and FINISH in a column beside it (in the layout, not hanging out) -->
+          <div class="flex gap-2 h-64">
+            <div class="relative w-8 h-full bg-gray-700 rounded border-2 border-white">
+              <!-- Start marker (at top) -->
+              <div class="absolute w-full h-2 bg-green-500 top-0 rounded"></div>
 
-            <!-- Finish line marker (at bottom) -->
-            <div class="absolute w-full h-2 bg-red-500 bottom-0 rounded"></div>
-            <div class="absolute -right-16 -bottom-1 text-white text-sm">FINISH</div>
+              <!-- Finish line marker (at bottom) -->
+              <div class="absolute w-full h-2 bg-red-500 bottom-0 rounded"></div>
 
-            <!-- Marble position indicator - moves from top (0%) to bottom (100%) -->
-            <div
-              class="absolute w-6 h-6 bg-blue-500 rounded-full border-2 border-white transform -translate-x-1 -translate-y-3"
-              :style="{ top: `${getMarbleProgress()}%` }"
-            ></div>
+              <!-- Marble position indicator - moves from top (0%) to bottom (100%) -->
+              <div
+                class="absolute w-6 h-6 bg-blue-500 rounded-full border-2 border-white transform -translate-x-1 -translate-y-3"
+                :style="{ top: `${getMarbleProgress()}%` }"
+              ></div>
+            </div>
+            <div class="flex flex-col justify-between text-white text-sm">
+              <span>START</span>
+              <span>FINISH</span>
+            </div>
           </div>
           <div class="text-white mt-2 text-sm">{{ Math.round(getMarbleProgress()) }}%</div>
         </div>

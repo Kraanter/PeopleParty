@@ -24,7 +24,7 @@ Only finished games are tested (owner decision).
 
 ## The rules
 
-These come from `docs/test-infrastructure-plan.md` and the spec's header. They aren't negotiable.
+These come from `docs/archive/test-infrastructure-plan.md` and the spec's header. They aren't negotiable.
 
 - **The spec comes first, the frontend is fixed to meet it.** A test is never bent to match a view
   that breaks the spec.
@@ -32,15 +32,17 @@ These come from `docs/test-infrastructure-plan.md` and the spec's header. They a
   `frontend/tests/visual/known-issues.json`.
 - **A check changes only when it's wrong,** meaning it flags a screen that meets the spec:
   - it comes with a case in `tests/visual/audit.spec.ts` that fails without the fix;
-  - the reason goes in the current phase's row of the plan in force (the test or F plan).
+  - the reason goes in your report, and in the current row of a plan in force, if there is one.
   - Loosening a check to turn a real failure green is never allowed.
 - **The spec changes only with the owner's approval.** If you doubt a rule, ask; don't act on the
   doubt.
 - **Never add a ledger entry for a new game's own screens.** A newly finished game's own views must
-  pass. Its fixtures get entries only for **shared causes**, with the note the other games carry
-  (see "Shared causes" below). This was the owner's decision on 2026-12-18.
+  pass. Its fixtures get entries only for **shared causes** (see "A shared cause" below). This was
+  the owner's decision on 2026-12-18. The F phases fixed every shared cause the ledger held
+  (2026-12-21), so a newly finished game normally gets no entry at all.
 - **A reviewer's judgement** (the §6 rubric, a warning) never becomes a ledger entry or a check
-  change on its own. It goes in your report to the owner.
+  change on its own. On a screen your task changed, fix it unless it needs the owner's call;
+  otherwise it goes in `docs/ui-suggestions.md` and in your report to the owner.
 
 ## Running
 
@@ -119,7 +121,7 @@ only when they have content:
 | §3 screens H3 never matched | An `H3_SCREENS` row in `tests/visual/screens.ts` that matched no screen of a game that was played. Fix the pattern (the real keys are the sheet folder names); never delete the row |
 | Replays | One row per replay: its status, checkpoints, NEW and known counts, page errors, time |
 | Harness failures | The replay couldn't run (below). Never a ledger matter |
-| Notes | Harness notes. A join-form start retried in WebKit is the listed bug "frontend: on iPhone the join form can break when the stylesheet loads late": expected about once in 60–90 starts |
+| Notes | Harness notes. A join-form start retried in WebKit because the typed name went into a code box is a harness quirk of the paused clock. A retry because "the name field never appeared" is a real failure, never expected (the stylesheet race behind it was fixed on 2026-12-21): its page errors are in H5, so find the cause |
 | Screens without a checkpoint | Screens no checkpoint captured, with the reason (e.g. `MemoryMixerRoundResult`, whose frame is labelled by the data message after it, spec §3). For a game you're finishing, check that every screen it shows is captured somewhere |
 
 ## Contact sheets
@@ -261,8 +263,7 @@ height from `vh`.
   - Example: "Player: the view is taller than the GameManager box at this size, which cuts its
     bottom without a scroll (first cut: button.eject-button)."
 - **Reuse wording exactly:** when the same cause is already listed for another fixture, recipient or
-  game, and it does the same thing there, copy that note word for word. The report groups by note,
-  and the F phases count causes by it.
+  game, and it does the same thing there, copy that note word for word. The report groups by note.
 - **Be accurate over uniform:** when the same cause plays out differently on this screen (the view is
   cut at the top and the bottom, not only the bottom), write what's true. Keep the shared wording's
   start, so the two notes still read as one cause.
@@ -270,52 +271,43 @@ height from `vh`.
 
 ### 2. A shared cause
 
-Until the F phases fix the app shell, every fixture fails on code that isn't the game's. A new game's
-fixtures get these failures too, and so do an existing game's entries when they are triaged again.
-For those, give each one the shared note, after the same offender check as below.
+A shared cause is a failure whose fix lives outside the game's folder: the app shell (`App.vue`,
+`main.css`, `PlayerFrame`, `GameManager`), the introduction, the lobby or the leaderboard. The F
+phases fixed every one the ledger held (2026-12-21): its heights (H9), the rotate overlay (H6), the
+phone column (H7), the safe-area padding (H8), and the lobby and leaderboard lists (H1). Since then
+the ledger holds only the owner's three rulings (section 5), and the shared screens pass in every
+game's fixtures, so a new game's fixtures should show no shared cause either.
 
-**Which they are:** each row's fix lives outside the game's folder, and its note already exists for
-the other games. Copy it from their entries.
+**Telling one from the game's own failure:**
+- **H9:** an offender is a CSS rule (`.h-screen { height: 100vh }`), and a NEW line shows the
+  element it sizes in brackets after it. It's the game's own `vh`, `lvh` or `h-screen` unless that
+  element belongs to the shell (`main`, `PlayerFrame`'s column, `GameManager`'s box).
+- **H1 and H3 on the lobby or the leaderboard:** shared. They aren't the game's screens, but check
+  that nothing of the game is shown there.
+- **H6, H7 and H8 on the game's own screens:** the game's own, now that the shell has the overlay,
+  the column and the padding: content wider than the 480 px column, or a control placed with fixed
+  offsets past the padding.
+- **Anything else is the game's own:** H1–H5 on its minigame screens, for example. H2's "Host: the
+  view is taller than the GameManager box …" names the shell's box, but the view inside it is the
+  game's.
 
-| Screens | Check | The cause (the note starts with) |
-|---|---|---|
-| `host/lobby` | H1 | "Lobby on a host 731 px tall or less: …" |
-| `host/leaderboard/*` | H1 | "Host leaderboard with 16 players: …" |
-| Every player screen and page | H9 | "App.vue's \<main\> has h-screen and min-h-screen (100vh): …" |
-| Every player screen and page, landscape | H6 | "The app has no [data-rotate-overlay]: …" |
-| `player/leaderboard/*`, `player/minigame/*` at `ipad`, `win-laptop`, `macbook` | H7 | "The player view fills the tablet/desktop width instead of the centred phone column …" |
-| `player/leaderboard/*`, `player/minigame/*` in the `edge` and `app` modes | H8 | "Text under the status bar or the gesture bar: the player layout has no safe-area padding …" |
+**If a NEW failure is shared after all**, it shows on the same shared screen in other games'
+fixtures too, so run unfiltered to see where:
+- **the shared code is part of your task:** fix it there, as section 1 says;
+- **otherwise:** record it with `--record-ledger`, one note for every fixture it fails on, word for
+  word, and name it in your report.
 
-**The procedure:**
+**The procedure for a new game:**
 1. Run `--game <key>`. Every failure is NEW, since the game has no entries.
-2. In "Failures by cause", look at every row that names the game, and sort it as shared or the
-   game's own:
-   - **H9:** an offender is a CSS rule (`.h-screen { height: 100vh }`), and a NEW line shows the
-     element it sizes in brackets after it. It's shared only when the message reads "2 element(s)
-     sized by vh/lvh" and both offenders are App.vue's `main`
-     (`div#app > div.n-config-provider > main.relative.w-screen.min-h-screen`). Any other element is
-     the game's own `vh`, `lvh` or `h-screen`. "Failures by cause" groups by the rule only, so check
-     the NEW lines.
-   - **H1 and H3 on the lobby or the leaderboard:** shared only with the shared note's cause. They
-     aren't the game's screens, but check that nothing of the game is shown there.
-   - **H7 and H8 on the game's own screens:** shared while the app has no phone column and no
-     safe-area padding. They are the game's own if the cause is something else: content wider than
-     480 px that would stay wider inside a column, or a control the shell's padding wouldn't move.
-   - **Anything else is the game's own:** H1–H5 on its minigame screens, for example. Note that H2's
-     "Host: the view is taller than the GameManager box …" wording appears in many games, but each
-     time it's that game's own view.
-3. Fix every own failure, and re-run until the only NEW results are the shared ones.
-4. Re-run with `--record-ledger`, then give each new entry the shared note, word for word.
-5. Re-run: green, and no untriaged entries.
-
-When the F phases fix a shared cause, these entries turn FIXED and are pruned with everyone else's.
-Any that still fail then are the game's own, and are triaged again.
+2. In "Failures by cause", sort every row that names the game as shared or the game's own, as above.
+3. Fix every own failure, and re-run until no NEW result is left but a shared one (normally none).
+4. If one is left, handle it as above. Re-run: green, and no untriaged entries.
 
 ### 3. The check is wrong
 
 The screen meets the spec, but the check flags it. T3 found eight such cases: text judged by its
 font box instead of its line box, an engine difference in scroll sizes, a face turned away, and
-others (the T3 row of `docs/test-infrastructure-plan.md`).
+others (the T3 row of `docs/archive/test-infrastructure-plan.md`).
 
 1. Fix the check in `tests/visual/audit.ts` (the in-page audit) or `checks.ts` (the clock-driven
    parts).
@@ -330,13 +322,14 @@ meets the spec, the check stays.
 
 ### 4. A check misses a failure
 
-The sheet shows a screen that breaks the spec, but the check that covers it passes. For example, a
-name cut off by an outer box while it sits in a scroll container that never scrolls passes H3(c).
+The sheet shows a screen that breaks the spec, but the check that covers it passes. For example,
+before 2026-12-21 a name cut off by an outer box, inside a scroll container that never scrolls,
+passed H3(c); the owner then approved the stricter rule.
 
 - Don't change the check on your own. Making a check stricter brings NEW failures across games, so
   it's the owner's decision.
-- Add a `docs/known-bugs.md` entry, "visual suite: …", with the case and a fix idea (see the H3
-  entry there). Put it in your report.
+- Add a `docs/known-bugs.md` entry, "visual suite: …", with the case, a fix idea (a proof case in
+  `audit.spec.ts` that fails without it) and the spec words it touches. Put it in your report.
 - If another check already flags the screen, its note can say so. If none does, the screen is in no
   backlog: say so in the report.
 
@@ -344,7 +337,7 @@ name cut off by an outer box while it sits in a scroll container that never scro
 
 1. **Look for an existing owner ruling:**
    - the "By design (owner, <date>)" notes in the ledger (the grep above);
-   - the decisions and phase rows of `docs/test-infrastructure-plan.md`, above all T3's "Questions
+   - the decisions and phase rows of `docs/archive/test-infrastructure-plan.md`, above all T3's "Questions
      for the owner, answered on 2026-12-18". That's where the rulings live when the ledger's notes
      are gone. On that date, three screens were ruled by design: right_on_time's flip clock (H2),
      crazy_counting's "Submitted" list (H3) and teambased_pong's `TeambasedPongRoundResult` (H3).
@@ -403,7 +396,9 @@ warnings, ask the spec's five questions:
 5. Consistent with the other games?
 
 Write the findings down by screen and device, with a suggestion. They go in the final report, never
-in the ledger or a check.
+in the ledger or a check. Each one you don't fix (above) also gets an entry in
+`docs/ui-suggestions.md`, unless that file lists it already or under "Decided"; so does a soft
+warning in the report that isn't listed there yet.
 
 ## Done
 
@@ -414,7 +409,7 @@ in the ledger or a check.
   - the rubric review is in the report.
 - **Finishing a game:** the same, plus:
   - no hard failure of its own in `basic` or `crowd`, on any recipient;
-  - its only ledger entries are shared causes with the shared notes;
+  - it has no ledger entries but a shared cause's (section 2), each named in the report;
   - its `H3_SCREENS` rows matched (no "never matched" line);
   - every screen it shows has a checkpoint, or the report says why not.
 
@@ -426,7 +421,7 @@ Tell the owner:
 - what you pruned or recorded, and why;
 - any check fix, with its proof case;
 - open questions, each with a proposal;
-- the rubric findings;
+- the rubric findings, and the entries added to `docs/ui-suggestions.md`;
 - bugs added to `docs/known-bugs.md`.
 
 Point at the contact sheets that show each point.

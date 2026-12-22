@@ -112,7 +112,7 @@ defineExpose({
 
 <template>
   <div class="h-full">
-    <div v-if="viewState == ViewState.Introduction">
+    <div v-if="viewState == ViewState.Introduction" class="h-full">
       <Introduction :data="intro" logoSVG="/assets/games/MarbleMania/MarbleManiaLogo.svg" />
     </div>
 

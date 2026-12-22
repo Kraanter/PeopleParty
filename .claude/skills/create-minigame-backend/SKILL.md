@@ -468,7 +468,8 @@ void {GameName}_MiniGame::send_host_update() {
 
 - Get the host with `host()` at the point of use. **Never cache it**: it can change between queueing
   and playing.
-- Names: pass `client->name` as it is. It's URI-encoded server-side, and the frontend decodes it.
+- Names: pass `client->name` as it is: the plain UTF-8 name the player typed (the join handler
+  decodes and checks it, `util/player_name.h`).
 - The base sends the intro screen itself, so never send one yourself.
 - A resumed phone receives the intro or the result screen again automatically, and a round game's
   round result too. If your game sends one-shot state that a reloaded phone needs (it isn't resent
@@ -684,8 +685,7 @@ Scenario {key}_basic() {
 3. **The names:**
    - `s.players` are the names as a person types them; the expected placements use the same plain
      names.
-   - The director gives each bot its name in the form the join path stores (`browser_path_encode`:
-     spaces and non-ASCII percent-encoded), as a real join does.
+   - The director gives each bot its plain name, the form a real join stores after decoding its URL.
 4. **The rules for inputs:**
    - **What fails the test:**
      - an input that falls due while the **minigame stage** isn't PLAYING (the intro, a linger or the
@@ -802,8 +802,9 @@ every recipient:
 The slowest tick must also stay under the state's tick interval.
 
 **Over budget?** Send less: send a list when it changes, not every tick, and only to the clients
-that show it. An exception (`PLAYER_PEAK_EXCEPTIONS`) needs the owner, a spec §7 line and a
-`docs/known-bugs.md` entry, as `teambased_pong` has.
+that show it (teambased_pong sends its team prep only when the shown second or a roster changes,
+and to a resumed client). The test has no exceptions; a game that can't get under budget needs the
+owner, a spec §7 line and a `docs/known-bugs.md` entry.
 
 **Watch it** with `PP_SCENARIO={key}_crowd`: the lobby fills with the 16 roster names.
 
@@ -868,8 +869,9 @@ cd frontend && npm run type-check && npm run lint:check && npm run format:check
 Then follow the **`verify-ui` skill** with `npm run test:visual -- --game {key}`.
 - **The game's own screens must pass every hard check** in `basic` and `crowd`, for every recipient.
   Fix what fails in the frontend.
-- **Only shared causes** (the app shell, the lobby, the leaderboard: listed in that skill) get
-  ledger entries, with the note the other games carry.
+- **Only a shared cause** (its fix in the app shell, the lobby or the leaderboard: that skill's
+  "A shared cause") can get a ledger entry. None is left since the F phases (2026-12-21), so a
+  newly finished game normally has none.
 
 ## Step 18 — Finish checklist
 

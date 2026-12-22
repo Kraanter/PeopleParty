@@ -19,7 +19,7 @@ export function parseHighwayHustleHostPayload(data: MiniGamePayloadType): Highwa
     const entity = payload.entities(i)
     if (!entity) continue
     players.push({
-      id: decodeURI(entity.id() || ''),
+      id: entity.id() || '',
       x: entity.xPos(),
       y: entity.yPos(),
       carType: entity.carType(),
@@ -67,7 +67,7 @@ export function parseHighwayHustleResultPayload(data: MiniGamePayloadType): High
     const result = payload.results(i)
     if (!result) continue
     results.push({
-      name: decodeURI(result.name() || ''),
+      name: result.name() || '',
       score: Number(result.score()),
       placement: Number(result.placement())
     })

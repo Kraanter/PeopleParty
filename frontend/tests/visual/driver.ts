@@ -1,4 +1,4 @@
-// Replays a recorded fixture through the real app (docs/test-infrastructure-plan.md, T2). The page
+// Replays a recorded fixture through the real app (docs/archive/test-infrastructure-plan.md, T2). The page
 // starts the way a person starts it, its WebSocket is answered by page.routeWebSocket with the
 // recorded frames, and the fake clock (page.clock) is advanced to each frame's recorded time, so the
 // app's timers, rAF loops and interpolation behave as in real time, only faster. No app code is
@@ -158,16 +158,13 @@ export class Session {
   }
 
   // Opens the join form with a code in its link (as the lobby's QR code does), and types `name` into
-  // it the way a person does. In WebKit the form's start sometimes goes wrong, and a fresh navigation
-  // is then retried:
-  // - the name field doesn't appear: the app ran before its stylesheet applied, a listed bug
-  //   (docs/known-bugs.md, "frontend: on iPhone the join form can break when the stylesheet loads
-  //   late"). That start's page errors move into the note, so H5 doesn't depend on the race;
-  // - under the paused clock, the browser's autofocus takes the typed text into the first code box.
+  // it the way a person does. In WebKit, under the paused clock, the browser's autofocus sometimes
+  // takes the typed text into the first code box; a fresh navigation is then retried, with a note.
+  // A name field that never appears is retried the same way, but it is a real failure (once the
+  // stylesheet race, fixed by keeping the colours in TS): its page errors stay, for H5.
   async openJoinForm(code: string, name?: string) {
     const field = this.page.getByPlaceholder('Username')
     for (let attempt = 1; ; attempt++) {
-      const errorsBefore = this.errors.length
       await this.goto(`/join?code=${code}`)
       await this.advance(200) // the code's 50 ms debounce, then the name field fades in
       let trouble = ''
@@ -186,11 +183,7 @@ export class Session {
       }
       if (trouble === '') return
       if (attempt === 3) throw new Error(`join form: ${trouble}, three times`)
-      const dropped = this.errors.splice(errorsBefore).map((e) => e.message)
-      this.notes.push(
-        `join form: ${trouble}; retried with a fresh navigation` +
-          (dropped.length > 0 ? ` (its page errors: ${dropped.join(' | ')})` : '')
-      )
+      this.notes.push(`join form: ${trouble}; retried with a fresh navigation`)
     }
   }
 
@@ -353,10 +346,7 @@ async function startPage(session: Session, fixture: Fixture, recipient: FixtureR
     await page.getByRole('button', { name: 'Host a party!' }).click()
   } else {
     debug('join form')
-    await session.openJoinForm(
-      String(fixture.party_id),
-      recipient.typed ?? decodeURI(recipient.name)
-    )
+    await session.openJoinForm(String(fixture.party_id), recipient.typed ?? recipient.name)
     await session.advance(50)
     debug('click join')
     await page.locator('#joinButton').click()
@@ -514,10 +504,11 @@ export async function replayJob(job: Job, page: Page, context: BrowserContext, g
   const options = visualOptions()
   const fixture = loadFixture(job.file)
   const recipient = fixture.recipients[job.recipient]
+  // The join form sends the name as typed, percent-encoded (encodeURIComponent, spec §2)
   const path =
     recipient.role === 'host'
       ? '/confetti/host'
-      : `/confetti/join/${fixture.party_id}/${recipient.name}`
+      : `/confetti/join/${fixture.party_id}/${encodeURIComponent(recipient.typed ?? recipient.name)}`
   const session = new Session(page, context, groupId, options.realtime, { kind: 'accept', path })
   const record = newRecord(
     {

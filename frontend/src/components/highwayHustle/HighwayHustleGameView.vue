@@ -1,12 +1,14 @@
 <script lang="ts" setup>
 import { ref, watch } from 'vue'
-import { Container, Graphics, Sprite, Text, TextStyle, CanvasTextMetrics } from 'pixi.js'
+import { Container, Graphics, Sprite, Text, TextStyle } from 'pixi.js'
 import {
   useGameCanvas,
   createEntityLayer,
   useSnapshotBuffer,
-  loadTexture
+  loadTexture,
+  fitText
 } from '@/composables/pixi'
+import { useRenderedNames } from '@/composables/useRenderedNames'
 import {
   getPlayerSprite,
   getPlayerSpriteDimensions,
@@ -36,7 +38,7 @@ const nameStyle = new TextStyle({
   fill: 'white',
   stroke: { color: 'black', width: 4 }
 })
-const whiteStyle = new TextStyle({ fill: 'white' })
+const ordinalStyle = new TextStyle({ fill: 'white', fontSize: 22 })
 
 const pr = new Intl.PluralRules('en-US', { type: 'ordinal' })
 const suffixes = new Map([
@@ -47,17 +49,30 @@ const suffixes = new Map([
 ])
 const formatOrdinals = (n: number) => `${n}${suffixes.get(pr.select(n))}`
 
-// Fixed placement-bracket slot positions on the results screen. Purely a function of the world
-// size/spacing constants above — a plain constant, not something the Graphics render needs to
-// compute as a side effect (the pre-migration code populated this from inside the road Graphics'
-// own render() callback, so the results sprites depended on that Graphics having already drawn
-// once — moving it out here removes that hidden, invisible ordering dependency entirely).
-const LEADERBOARD_LOCATIONS: { x: number; y: number }[] = Array.from({ length: 12 }, (_, i) => {
-  let y = (i + 1) * VERTICAL_SPACING - VERTICAL_SPACING / 2 - 2 * i
-  if (y >= WORLD_HEIGHT) y -= WORLD_HEIGHT
-  const x = WORLD_WIDTH - (WORLD_WIDTH / 15) * i - 50
-  return { x, y }
-})
+// The results screen: 12 slots inside the world, two columns of 6 by placement (1st–6th left,
+// 7th–12th right), one per player: the registry caps the game at 12 and its results list only the
+// players it started with. A slot is the ordinal, the name (cut to fit) and the car, inside a
+// bracket at the slot's right end; everything stays inside the world with a margin.
+const SLOT_MARGIN = 20
+const SLOT_COLUMNS = 2
+const SLOT_ROWS = 6
+const SLOT_COUNT = SLOT_COLUMNS * SLOT_ROWS
+const SLOT_WIDTH = (WORLD_WIDTH - SLOT_MARGIN * (SLOT_COLUMNS + 1)) / SLOT_COLUMNS
+const SLOT_PITCH = (WORLD_HEIGHT - SLOT_MARGIN * 2) / SLOT_ROWS
+const ORDINAL_WIDTH = 60
+const CAR_SCALE = 1.5
+const MAX_CAR_WIDTH = 50 * CAR_SCALE
+// The right end of a slot (its bracket) and its vertical centre
+const SLOTS: { left: number; right: number; y: number }[] = Array.from(
+  { length: SLOT_COUNT },
+  (_, i) => {
+    const column = Math.floor(i / SLOT_ROWS)
+    const left = SLOT_MARGIN + column * (SLOT_WIDTH + SLOT_MARGIN)
+    return { left, right: left + SLOT_WIDTH, y: SLOT_MARGIN + SLOT_PITCH * ((i % SLOT_ROWS) + 0.5) }
+  }
+)
+// A race label is cut to about two car widths
+const RACE_LABEL_WIDTH = 140
 
 interface IndexedResult extends HighwayHustleResultPair {
   index: number
@@ -81,7 +96,7 @@ class PlayerDisplay extends Container {
 class ResultDisplay extends Container {
   car = new Sprite()
   nameLabel = new Text({ text: '', style: nameStyle })
-  ordinalLabel = new Text({ text: '', style: whiteStyle })
+  ordinalLabel = new Text({ text: '', style: ordinalStyle })
 
   constructor() {
     super()
@@ -92,6 +107,7 @@ class ResultDisplay extends Container {
 // ─── Canvas + entity layers ────────────────────────────────────────────────
 
 const containerRef = ref<HTMLElement | null>(null)
+const report = useRenderedNames(containerRef)
 const roadGfx = new Graphics()
 
 const canvas = useGameCanvas({
@@ -127,9 +143,8 @@ const playerLayer = createEntityLayer<HighwayHustleEntity, PlayerDisplay>(canvas
     display.car.height = h
     display.position.set(entity.x, entity.y)
     display.explosion.visible = entity.isDead
-    display.nameLabel.text = `${entity.id}`
-    const metrics = CanvasTextMetrics.measureText(`${entity.id}`, nameStyle)
-    display.nameLabel.position.set(w / 2 - metrics.width / 2, -18 * 1.5)
+    fitText(display.nameLabel, `${entity.id}`, RACE_LABEL_WIDTH)
+    display.nameLabel.position.set(w / 2 - display.nameLabel.width / 2, -18 * 1.5)
   }
 })
 
@@ -145,26 +160,23 @@ const resultLayer = createEntityLayer<IndexedResult, ResultDisplay>(canvas.root,
     display.car.width = w
     display.car.height = h
 
-    const loc = LEADERBOARD_LOCATIONS[entity.index]
-    if (!loc) {
-      display.car.position.set(-100, 0)
-      display.nameLabel.visible = false
-      display.ordinalLabel.visible = false
+    const slot = SLOTS[entity.index]
+    if (!slot) {
+      display.visible = false
       return
     }
-    display.nameLabel.visible = true
-    display.ordinalLabel.visible = true
+    display.visible = true
 
-    const carX = loc.x - w - 10
-    const carY = loc.y - h / 2
-    display.car.position.set(carX, carY)
-
-    const nameMetrics = CanvasTextMetrics.measureText(entity.name, nameStyle)
-    display.nameLabel.text = entity.name
-    display.nameLabel.position.set(loc.x - nameMetrics.width / 2 - w / 2, carY - 27)
+    // The car right-aligned against the bracket, the ordinal at the left, the name between them
+    const carX = slot.right - 10 - w
+    display.car.position.set(carX, slot.y - h / 2)
 
     display.ordinalLabel.text = `${formatOrdinals(entity.placement)}.`
-    display.ordinalLabel.position.set(loc.x + 8, loc.y - 15)
+    display.ordinalLabel.position.set(slot.left, slot.y - display.ordinalLabel.height / 2)
+
+    const nameLeft = slot.left + ORDINAL_WIDTH
+    fitText(display.nameLabel, entity.name, slot.right - 10 - MAX_CAR_WIDTH - 10 - nameLeft)
+    display.nameLabel.position.set(nameLeft, slot.y - display.nameLabel.height / 2)
   }
 })
 
@@ -172,24 +184,23 @@ const buffer = useSnapshotBuffer<HighwayHustleSnapshot>(props.snapshot, {
   invalidate: canvas.invalidate
 })
 
-function drawRoad(distance: number, showBracket: boolean) {
+// The lanes while racing; on the results, only the parking brackets (a lane mark would cross a row)
+function drawRoad(distance: number, brackets: number) {
   roadGfx.clear()
   const offset = distance < 0 ? 0 : distance % ROAD_SPACING
-  for (let y = 0; y <= WORLD_HEIGHT; y += VERTICAL_SPACING) {
+  for (let y = 0; brackets === 0 && y <= WORLD_HEIGHT; y += VERTICAL_SPACING) {
     for (let x = -offset; x <= WORLD_WIDTH; x += ROAD_SPACING) {
       roadGfx.moveTo(x, y - 10)
       roadGfx.lineTo(x + ROAD_SPACING / 3, y - 10) // draw dash of half-spacing width
     }
   }
-  if (showBracket) {
-    for (const loc of LEADERBOARD_LOCATIONS) {
-      roadGfx.moveTo(loc.x, loc.y - 20)
-      roadGfx.lineTo(loc.x, loc.y + 20)
-      roadGfx.moveTo(loc.x, loc.y - 20)
-      roadGfx.lineTo(loc.x - 20, loc.y - 20)
-      roadGfx.moveTo(loc.x, loc.y + 20)
-      roadGfx.lineTo(loc.x - 20, loc.y + 20)
-    }
+  for (const slot of SLOTS.slice(0, brackets)) {
+    roadGfx.moveTo(slot.right, slot.y - 25)
+    roadGfx.lineTo(slot.right, slot.y + 25)
+    roadGfx.moveTo(slot.right, slot.y - 25)
+    roadGfx.lineTo(slot.right - 20, slot.y - 25)
+    roadGfx.moveTo(slot.right, slot.y + 25)
+    roadGfx.lineTo(slot.right - 20, slot.y + 25)
   }
   roadGfx.stroke({ width: 3, color: 0xffffff })
 }
@@ -197,21 +208,26 @@ function drawRoad(distance: number, showBracket: boolean) {
 function drawScene() {
   const { phase, payload, results } = buffer.current
 
-  drawRoad(payload.distance, phase === 'results')
+  const showResults = phase === 'results' && results.results.length > 0
+  const shown = results.results.slice(0, SLOT_COUNT)
+  drawRoad(payload.distance, showResults ? shown.length : 0)
 
   if (phase === 'race' && payload.players.length > 0) {
     obstacleLayer.sync(payload.obstacles)
     playerLayer.sync(payload.players)
     resultLayer.clear()
-  } else if (phase === 'results' && results.results.length > 0) {
+  } else if (showResults) {
     obstacleLayer.clear()
     playerLayer.clear()
-    resultLayer.sync(results.results.map((entity, index) => ({ ...entity, index })))
+    resultLayer.sync(shown.map((entity, index) => ({ ...entity, index })))
   } else {
     obstacleLayer.clear()
     playerLayer.clear()
     resultLayer.clear()
   }
+
+  // The test hook (spec §5, H3): the results' names drawn
+  report(showResults ? shown.map((entity) => entity.name) : [])
 }
 
 watch(

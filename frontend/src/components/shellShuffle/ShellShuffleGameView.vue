@@ -8,6 +8,8 @@ import type {
   ShellShuffleRoundResult
 } from './ShellShuffleModels'
 import { ShellShufflePhase } from './ShellShuffleModels'
+import AutoScrollList from '@/components/shared/AutoScrollList.vue'
+import PlayerName from '@/components/shared/PlayerName.vue'
 
 const props = defineProps<{ roundResult: ShellShuffleRoundResult | null }>()
 
@@ -185,9 +187,11 @@ const cupLabelMap = computed(() => {
   return labels
 })
 
+// Every player of the round: who was wrong first, then who goes on
 const roundResultRows = computed(() => {
   if (!props.roundResult) return []
-  return props.roundResult.player_results.slice().filter((a) => !a.was_correct)
+  const rows = props.roundResult.player_results
+  return [...rows.filter((row) => !row.was_correct), ...rows.filter((row) => row.was_correct)]
 })
 
 const push = (data: ShellShuffleHostData) => buffer.push(data)
@@ -199,7 +203,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="flex flex-col w-full h-full bg-black">
+  <div class="relative flex flex-col w-full h-full min-h-0 bg-black">
     <!-- Header bar -->
     <div class="flex items-center justify-between px-4 py-2 bg-black bg-opacity-60">
       <div class="text-white text-xl font-bold ml-2">Round {{ hud.current_round }}</div>
@@ -231,6 +235,34 @@ defineExpose({
           {{ cupLabelMap[i] ?? i + 1 }}
         </div>
       </template>
+
+      <!-- Round result overlay: every player of the round, scrolling when they don't fit. Inside the
+         canvas area, so the timer bar under it stays on screen -->
+      <div
+        v-if="props.roundResult && hud.phase === ShellShufflePhase.ROUND_RESULT"
+        class="absolute inset-x-0 bottom-0 max-h-[45%] flex flex-col bg-black bg-opacity-75 px-4 py-3"
+      >
+        <div class="shrink-0 text-white text-center text-2xl font-bold mb-2">
+          Ball was under cup {{ props.roundResult.correct_cup_index + 1 }} <br />
+          {{ props.roundResult.players_remaining }} player(s) continue
+        </div>
+        <AutoScrollList
+          class="flex-1"
+          :items="roundResultRows"
+          :item-key="(row) => row.name"
+          list-class="flex flex-wrap justify-center gap-2"
+        >
+          <template #item="{ item: row }">
+            <div
+              class="flex gap-1 px-3 py-1 rounded-full text-lg font-bold text-white"
+              :class="row.was_correct ? 'bg-green-600' : 'bg-red-600'"
+            >
+              <PlayerName :name="row.name" class="max-w-[12rem]" />
+              <span class="shrink-0">{{ row.was_correct ? '✓' : '✗' }}</span>
+            </div>
+          </template>
+        </AutoScrollList>
+      </div>
     </div>
 
     <!-- Timer bar: always rendered to keep layout stable; invisible keeps the space -->
@@ -240,27 +272,6 @@ defineExpose({
     >
       <div class="text-5xl font-bold" :class="timerSeconds <= 3 ? 'text-red-400' : 'text-white'">
         {{ timerSeconds }}
-      </div>
-    </div>
-
-    <!-- Round result overlay -->
-    <div
-      v-if="props.roundResult && hud.phase === ShellShufflePhase.ROUND_RESULT"
-      class="absolute inset-x-0 bottom-0 bg-black bg-opacity-75 px-4 py-3"
-    >
-      <div class="text-white text-center text-lg font-bold mb-2">
-        Ball was under cup {{ props.roundResult.correct_cup_index + 1 }} <br />
-        {{ props.roundResult.players_remaining }} player(s) continue
-      </div>
-      <div class="flex flex-wrap justify-center gap-2">
-        <div
-          v-for="r in roundResultRows"
-          :key="r.name"
-          class="px-3 py-1 rounded-full text-sm font-bold"
-          :class="r.was_correct ? 'bg-green-600 text-white' : 'bg-red-600 text-white'"
-        >
-          {{ r.name }} {{ r.was_correct ? '✓' : '✗' }}
-        </div>
       </div>
     </div>
   </div>

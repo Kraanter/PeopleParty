@@ -1,4 +1,4 @@
-// Proves every check on deliberately broken markup (docs/test-infrastructure-plan.md, T3
+// Proves every check on deliberately broken markup (docs/archive/test-infrastructure-plan.md, T3
 // verification): each broken page fails exactly its own check, and each allowed pattern of
 // docs/ui-requirements.md §5 passes. Runs in Chromium and WebKit (the audit-* projects), with the
 // whole suite or alone: npm run test:visual -- --game audit
@@ -159,6 +159,76 @@ const CASES: Case[] = [
     soft: ['S6']
   },
   {
+    // H3(c) counts the scroll container only when it is the box hiding the name: this one has no
+    // bounded height, so it grows with its rows and never scrolls, and the box outside it cuts them
+    // (right_on_time's results, a check fix approved by the owner on 2026-12-21). The outer box
+    // cuts their line boxes, so H2 fails too.
+    name: 'H3: names in a scroll container that never scrolls, cut by a box outside it',
+    context: 'host',
+    names: ['Ann', 'Bo', 'Cat', 'Dan', 'Eve', 'Fay'],
+    h3: true,
+    html: `${APP_BODY}<div style="height: 60px; overflow: hidden"><div style="overflow: auto">${rows(['Ann', 'Bo', 'Cat', 'Dan', 'Eve', 'Fay'])}</div></div>`,
+    hard: ['H2', 'H3']
+  },
+  {
+    // The scroll container that hides the names is itself cut by the screen's bottom edge, so its
+    // last rows can't be scrolled into view (H3(c): the container must be whole on screen). It runs
+    // past the screen, so H1 fails too.
+    name: 'H3: names in a scroll container that runs past the screen',
+    context: 'host',
+    names: ['Ann', 'Bo', 'Cat', 'Dan', 'Eve', 'Fay'],
+    h3: true,
+    html: `${APP_BODY}<div style="position: absolute; top: 660px; left: 0; width: 300px; height: 120px; overflow: auto">${rows(['Ann', 'Bo', 'Cat', 'Dan', 'Eve', 'Fay'])}</div>`,
+    hard: ['H1', 'H3'],
+    soft: ['S6']
+  },
+  {
+    // Scrolled down: the first names sit above the edge of a bounded scroll container that is whole
+    // on screen and can scroll back to them
+    name: 'H3 allowed: names scrolled away in a bounded scroll container',
+    context: 'host',
+    names: ['Ann', 'Bo', 'Cat', 'Dan', 'Eve', 'Fay'],
+    h3: true,
+    html: `${APP_BODY}<div id="list" style="height: 60px; overflow: auto">${rows(['Ann', 'Bo', 'Cat', 'Dan', 'Eve', 'Fay'])}</div>
+      <script>document.getElementById('list').scrollTop = 90</script>`,
+    hard: [],
+    soft: ['S6']
+  },
+  {
+    // A long name ellipsized by its own box and scrolled away: the scroll brings it back, shown as
+    // H3(a) shows an ellipsized name (the player leaderboard's crowd, a check fix of F3)
+    name: 'H3 allowed: an ellipsized name scrolled away in a bounded scroll container',
+    context: 'phone',
+    names: ['Ann', 'Bo', 'Cat', 'WWWWWWWWWWWWWWWW'],
+    h3: true,
+    html: `${APP_BODY}<div id="list" style="height: 60px; overflow: auto">
+      <div style="height: 30px; width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">WWWWWWWWWWWWWWWW</div>${rows(['Ann', 'Bo', 'Cat'])}</div>
+      <script>document.getElementById('list').scrollTop = 60</script>`,
+    hard: []
+  },
+  {
+    // A right-to-left name (dir="auto") is ellipsized at its left: its start, the right, is whole
+    name: 'H3 allowed: a right-to-left name ellipsized, on screen and scrolled away',
+    context: 'phone',
+    names: ['محمد عبدالله', 'سارة الحسيني', 'Ann', 'Bo'],
+    h3: true,
+    html: `${APP_BODY}<div dir="auto" style="width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">محمد عبدالله</div>
+      <div id="list" style="height: 60px; overflow: auto">
+      <div dir="auto" style="height: 30px; width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">سارة الحسيني</div>${rows(['Ann', 'Bo'])}</div>
+      <script>document.getElementById('list').scrollTop = 30</script>`,
+    hard: []
+  },
+  {
+    // The same name cut by a box that doesn't scroll: the ellipsis alone doesn't make it reachable
+    name: "H3: an ellipsized name cut by a box that doesn't scroll",
+    context: 'phone',
+    names: ['Ann', 'Bo', 'WWWWWWWWWWWWWWWW'],
+    h3: true,
+    html: `${APP_BODY}<div style="height: 60px; overflow: hidden">${rows(['Ann', 'Bo'])}
+      <div style="height: 30px; width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">WWWWWWWWWWWWWWWW</div></div>`,
+    hard: ['H2', 'H3']
+  },
+  {
     // The name's content area pokes past its truncating box; its line box doesn't (a check fix of T3)
     name: 'H3 allowed: a name in a truncating box with a tight line-height',
     context: 'host',
@@ -218,6 +288,28 @@ const CASES: Case[] = [
     remaining: 0,
     html: `${APP_BODY}<div id="list" data-auto-scroll style="height: 60px; overflow: hidden">${rows(['Ann', 'Bo', 'Cat', 'Dan', 'Eve', 'Fay'])}</div>
       <script>setInterval(() => { const l = document.getElementById('list'); l.scrollTop = l.scrollTop + 60 >= l.scrollHeight ? 0 : l.scrollTop + 60 }, 500)</script>`,
+    hard: ['H3']
+  },
+
+  {
+    // H3(b) for a canvas (owner, 2026-12-21): an animated canvas lists the names it draws now
+    name: 'H3 allowed: an auto-scrolling canvas draws every name in time',
+    context: 'host',
+    names: ['Ann', 'Bo', 'Cat'],
+    h3: true,
+    remaining: 4000,
+    html: `${APP_BODY}<div id="graph" data-auto-scroll data-rendered-names='["Ann"]' data-hidden-count="0"><canvas width="400" height="300"></canvas></div>
+      <script>let i = 0; const names = ['Ann', 'Bo', 'Cat']; setInterval(() => { i = (i + 1) % 3; document.getElementById('graph').setAttribute('data-rendered-names', JSON.stringify([names[i]])) }, 500)</script>`,
+    hard: []
+  },
+  {
+    name: 'H3: an auto-scrolling canvas that never draws a name',
+    context: 'host',
+    names: ['Ann', 'Bo', 'Cat'],
+    h3: true,
+    remaining: 4000,
+    html: `${APP_BODY}<div id="graph" data-auto-scroll data-rendered-names='["Ann"]' data-hidden-count="0"><canvas width="400" height="300"></canvas></div>
+      <script>let i = 0; setInterval(() => { i = 1 - i; document.getElementById('graph').setAttribute('data-rendered-names', JSON.stringify(i ? ['Bo'] : ['Ann'])) }, 500)</script>`,
     hard: ['H3']
   },
 

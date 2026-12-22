@@ -123,7 +123,6 @@ void Game::state_finished(GameState* state) {
         if (party->settings->number_of_rounds != 0 && party->settings->current_round >= party->settings->number_of_rounds) {
             party->settings->game_finished = true;
         }
-        // Called once: RPSBracket's result pops its bracket
         std::vector<std::pair<Client*, int>> result = minigame->getMinigameResult();
         last_result_.clear();
         for (const auto& [client, placement] : result) last_result_.emplace_back(client->client_id, placement);

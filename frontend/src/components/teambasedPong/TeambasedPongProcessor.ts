@@ -26,7 +26,7 @@ export function parseTeambasedPongHostPayload(data: MiniGamePayloadType): Teamba
     const player = payload.teamAPlayers(i)
     if (player) {
       team_a_players.push({
-        name: decodeURI(player.name() || ''),
+        name: player.name() || '',
         direction: player.direction() || 50
       })
     }
@@ -37,7 +37,7 @@ export function parseTeambasedPongHostPayload(data: MiniGamePayloadType): Teamba
     const player = payload.teamBPlayers(i)
     if (player) {
       team_b_players.push({
-        name: decodeURI(player.name() || ''),
+        name: player.name() || '',
         direction: player.direction() || 50
       })
     }
@@ -82,7 +82,7 @@ export function parseTeambasedPongRoundResult(data: MiniGamePayloadType): Teamba
     const player = payload.nextTeamAPlayers(i)
     if (player) {
       next_team_a_players.push({
-        name: decodeURI(player.name() || '')
+        name: player.name() || ''
       })
     }
   }
@@ -92,14 +92,14 @@ export function parseTeambasedPongRoundResult(data: MiniGamePayloadType): Teamba
     const player = payload.nextTeamBPlayers(i)
     if (player) {
       next_team_b_players.push({
-        name: decodeURI(player.name() || '')
+        name: player.name() || ''
       })
     }
   }
 
   return {
     round_winner: payload.roundWinner() as PongRoundWinner,
-    winning_player_name: decodeURI(payload.winningPlayerName() || ''),
+    winning_player_name: payload.winningPlayerName() || '',
     time_left: payload.timeLeft(),
     has_next_round: payload.hasNextRound(),
     next_team_a_players: next_team_a_players,
@@ -115,7 +115,7 @@ export function parseTeambasedPongResult(data: MiniGamePayloadType): TeambasedPo
     const result = payload.results(i)
     if (result) {
       results.push({
-        name: decodeURI(result.name() || ''),
+        name: result.name() || '',
         placement: result.placement(),
         rounds_won: result.roundsWon()
       })
@@ -137,7 +137,7 @@ export function parseTeambasedPongRoundPrepPayload(
     const player = payload.teamAPlayers(i)
     if (player) {
       team_a_players.push({
-        name: decodeURI(player.name() || '')
+        name: player.name() || ''
       })
     }
   }
@@ -147,7 +147,7 @@ export function parseTeambasedPongRoundPrepPayload(
     const player = payload.teamBPlayers(i)
     if (player) {
       team_b_players.push({
-        name: decodeURI(player.name() || '')
+        name: player.name() || ''
       })
     }
   }

@@ -41,13 +41,16 @@ it like this:
   on the side. Add an entry to `docs/known-bugs.md` in the format that file describes, in order of
   harm, and name the bug in your final report to the user.
 - **Never hide a bug in a test or a scenario:** no loosened check, no quiet workaround. If a script
-  has to steer around a listed bug, its comment points at the entry (as `rps_bracket_crowd` does).
+  has to steer around a listed bug, its comment points at the entry by game and title.
 - **Before working on a game or shared code,** check the list for entries about it. A fix removes
   the entry and does that entry's "When fixed" steps.
 - **A screen failing a frontend visual check** isn't a `known-bugs.md` entry. In the game or shared
   code you're working on, fix it; anywhere else it goes in that suite's ledger
   (`frontend/tests/visual/known-issues.json`) with a note on its cause. The `verify-ui` skill has
   the triage rules.
+- **A soft warning or a review finding** (a screen that meets the spec but could look or work
+  better) isn't a bug either. On a screen your task changed, fix it unless it needs the owner's
+  call; anything else goes in `docs/ui-suggestions.md`, in the format that file describes.
 
 ## Architecture
 
@@ -239,8 +242,8 @@ during the grace period.
 
 ## Code Standards — Frontend (Vue 3 + TypeScript)
 
-- **Always `<script setup lang="ts">`**, Composition API only — no Options API anywhere in the
-  codebase. Section order is `<script>` then `<template>`
+- **Always `<script setup lang="ts">`**, Composition API only. Section order is `<script>` then
+  `<template>`
 - **UI libraries**: Tailwind CSS utility classes for layout/spacing/typography, plus
   **Naive UI** (`naive-ui`) for structured components — `NCard`, `NScrollbar`, etc. are used
   throughout results screens, grids, and settings (e.g. `memoryMixer`, `crazyCounting`,
@@ -248,7 +251,7 @@ during the grace period.
   markup where an existing component fits
 - **`<style>` blocks**: prefer Tailwind, but `<style scoped>` is an accepted and common pattern for
   keyframe/CSS animations that Tailwind can't express — it appears in roughly a dozen components
-  (`launchParty`, `rightOnTime`, `highwayHustle`, `marbleMania`, `teambasedPong`, `leaderboard`,
+  (`launchParty`, `rightOnTime`, `highwayHustle`, `marbleMania`, `teambasedPong`, `RotateOverlay`,
   and others), not just one. Reach for it only for animation, not general styling
 - **Prettier** (`.prettierrc.json`, exactly enforced): no semicolons, single quotes, 2-space
   indent, 100-char width, no trailing commas. ESLint itself only enforces Vue/TS correctness rules
@@ -266,9 +269,10 @@ during the grace period.
   `data.gamestatetype()` first
 - **FlatBuffer nulls**: table-vector elements (`payload.results(i)`) and string fields (`.name()`)
   return `T | null`. Guard elements with `const r = payload.results(i); if (!r) continue`, and
-  write `decodeURI(r.name() || '')` — **not** `decodeURI(r.name()) || ''`, which renders the string
-  `"null"` because `decodeURI(null) === 'null'`. `Number()` wrap every FlatBuffer `bigint` field;
-  `decodeURI()` every FlatBuffer string field (names are URI-encoded server-side)
+  write `r.name() || ''`. `Number()` wrap every FlatBuffer `bigint` field. Names arrive plain (UTF-8,
+  exactly as the player typed them): the join URL carries a name percent-encoded, and the backend
+  decodes it once and checks it against the name policy (`util/player_name.h`, the form's
+  `util/playerName.ts`), so never `decodeURI` a name; show it through `PlayerName.vue`
 - **Minigame routing is fully automatic** — `GameManager.vue` loads
   `defineAsyncComponent(() => import(`./${name}/${componentName}View.vue`))` where `name` comes
   from the payload's `minigame()` string. There is **no switch/case to edit** and no manual
@@ -342,10 +346,28 @@ during the grace period.
   `storeToRefs`. Ids: `websocket` (`confettiStore.ts`), `view` (`viewStore.ts`), `color`
   (`colorStore.ts`), `releases` (`releasesStore.ts`). The WebSocket sets
   `binaryType = 'arraybuffer'`; every message is a FlatBuffer `Message`
-- **Styling globals**: `src/assets/main.css` holds the `@tailwind` directives and the
-  `--color-*` CSS variables that `tailwind.config.js` maps to the `primary`/`secondary`/`text`
-  color tokens (plus `-light`/`-dark` variants); `font-kanit` is set on the app root; full-height
-  layouts use `calc(var(--vh, 1vh) * 100)` (set by `main.ts`) as the fallback for `dvh`
+- **Styling globals**: the theme colours are `PALETTE` in `src/stores/colorStore.ts`, which
+  `main.ts` writes to the `--color-*` CSS variables (`applyPalette`) before the app mounts; never
+  read them back from CSS at startup (WebKit can run the app before the stylesheet applies).
+  `tailwind.config.js` maps those variables to the `primary`/`secondary`/`text` color tokens (plus
+  `-light`/`-dark` variants). `src/assets/main.css` holds the `@tailwind` directives and the same
+  colours in `:root` for the first paint; `font-kanit` is set on the app root. `body` and `#app`
+  take `100dvh`, with `calc(var(--vh, 1vh) * 100)` (set by `main.ts` for every client) as the
+  fallback; never `vh`/`h-screen` (spec §4, H9). **Host scale:** `HostRoute.vue` puts `host-scale` on
+  `<html>`, whose font-size is `min(100vw / 120, 100dvh / 67.5)`: rem is 16 px at 1920×1080, 32 px
+  at 4K and about 9.4 px at 1366×635. So a host view is designed once at 1080p in rem (Tailwind's
+  sizes are rem) and fits every host; never size host DOM in px or `vw`. Player pages keep 16 px.
+  Naive UI's sizes are rem too (`REM_SIZES` and the Card paddings in `App.vue`'s theme overrides),
+  so its components follow the host scale. Naive sets a card content's font-size itself: put a
+  card's text size on a child, or as `!text-*` in its `content-class`
+- **Shared layout pieces** (`components/shared/`, spec `docs/ui-requirements.md` §2–§5):
+  `PlayerFrame` (every player page: the 480 px column, safe-area padding, `RotateOverlay`; used by
+  `JoinRoute.vue`, so a view never adds its own), `PlayerName` (every name in the DOM: `truncate
+  min-w-0`, `dir="auto"`, a `title`), `AutoScrollList` (every host list of players: bounded with
+  `flex-1 min-h-0`, it auto-scrolls when it doesn't fit and shows "+X more" past its speed cap),
+  `MoreCount` (a "+M more" carrying `data-overflow-count`); `composables/useRenderedNames.ts` (the
+  `data-rendered-names` hook of a canvas that draws names) and `fitText` in `@/composables/pixi`
+  (truncate a Pixi `Text` with an ellipsis)
 - Routes: `host`, `join`, `info`, `releases`, defined in `frontend/src/router/index.ts` with
   lazy-loaded route components (`createWebHistory`). `/` redirects mobile devices to `/join` and
   everything else to `/host` via `isMobile()` (`src/util/detectmobilebrowser.ts`); six dev-only
@@ -402,7 +424,7 @@ scenario party, and the replay is only identical while it is the only party on t
 random source is shared).
 
 **Sanitizer builds and the chaos client** (race/crash checks, see
-`docs/backend-infrastructure-plan.md`). `PP_SANITIZER` (`thread`, `address`, `undefined`,
+`docs/archive/backend-infrastructure-plan.md`). `PP_SANITIZER` (`thread`, `address`, `undefined`,
 comma-combinable except thread+address) adds `-fsanitize=…`; use one build folder per sanitizer,
 reusing `build/`'s Conan toolchain:
 ```bash
@@ -487,9 +509,10 @@ proxy.
   `--game audit`) and judges the failures against the known-issues ledger
   `tests/visual/known-issues.json`: the run is red on a NEW failure, a FIXED one (a listed failure
   that now passes: remove it with `--prune-ledger`) or a STALE entry. `--record-ledger` adds the NEW
-  failures as "untriaged" (the T3 baseline, or real failures a check fix uncovers, each given a note
-  at once; never for a new game's own screens: a newly finished game gets entries only for shared
-  causes, owner 2026-12-18). **Claude runs it, reads the report and contact sheets, reviews and
+  failures as "untriaged" (real failures a check fix uncovers, each given a note at once; never for
+  a new game's own screens: a newly finished game gets entries only for shared causes, owner
+  2026-12-18). Since the frontend fixes (2026-12-21) the ledger holds only the owner's three
+  by-design rulings, and no shared cause. **Claude runs it, reads the report and contact sheets, reviews and
   triages with the `verify-ui` skill.** A full run takes about 18 min on 10 cores; one DOM game
   about 2 min. Narrow it with
   `--game <key>`, `--fixture basic|crowd`, `--role host|player`, or reuse fixtures with
@@ -523,8 +546,8 @@ proxy.
   `<key>_basic` (4 players) and a `<key>_crowd` (`crowd_players(16)`, the name roster of
   `docs/ui-requirements.md` §2; 12 for HighwayHustle), in its file in `src/dev/scenarios/` (listed
   in `scenarios.cpp`), the regression baseline for any change to a game's logic. `Scenario::players`
-  are the plain names a person types; the director stores each bot's name browser-encoded
-  (`browser_path_encode`), as a real join does. A `ScenarioInput` is `{player, round, at, build}`: `at` ms after the PLAYING start
+  are the plain names a person types, and the director creates each bot with its plain name, as a
+  real join stores it. A `ScenarioInput` is `{player, round, at, build}`: `at` ms after the PLAYING start
   (`round = 0`) or after round N starts (`MiniGame::round_number()`), so an early round end doesn't
   shift later inputs. `build` returns the payload and may read the running game through a public
   accessor for the answer (`correct_guess()`, `is_target_cell()`, …). The `ScenarioDirector` (owned
@@ -543,7 +566,7 @@ proxy.
   (`scenario-test` fails for an entry without `local_only` that lacks one). Every first run records
   each client's frames (`src/dev/frame_recorder.h`, hooked into `Party::send_message`):
   `PP_SCENARIO_RECORD=<dir> ./build/Tests -tc=Scenarios` writes `<dir>/<scenario>.json`, the
-  fixtures the frontend visual suite replays (`docs/test-infrastructure-plan.md`), with each bot's
+  fixtures the frontend visual suite replays (`docs/archive/test-infrastructure-plan.md`), with each bot's
   input times (for the visual suite's `/before-input` checkpoints) — regenerated from the current
   build, never committed
 
@@ -589,7 +612,10 @@ payloads `schemes/minigamedata/` · generated `schemes/messageClass.fbs`,
 `docker-compose.yml` · CI `.github/workflows/frontend-checks.yml`, `backend-tests.yml` · name-coupling check
 `scripts/check-minigame-names.mjs` · chaos client and sanitizer runner `scripts/chaos-client/`
 
-**Open bugs**: `docs/known-bugs.md`
+**Open bugs**: `docs/known-bugs.md` · **UI suggestions** (soft warnings, review findings and
+real-device checks for the owner): `docs/ui-suggestions.md` · **Backlog** (open items no plan
+schedules: deferred upgrades, product questions, follow-ups): `docs/backlog.md` · **Archived plans**
+(done, kept for reference, the frontend fix plan's F phases included): `docs/archive/`
 
 **Skills** (`.claude/skills/`): `create-minigame-schemas`, `create-minigame-backend` (build, then
 finish), `create-minigame-frontend`, `verify-ui` (run, review and triage the visual suite)
@@ -620,8 +646,8 @@ finish), `create-minigame-frontend`, `verify-ui` (run, review and triage the vis
 - Everything runs on the uWS loop thread, game ticks included — never start a thread, and never
   end a party from inside a tick (both asserted in Debug builds)
 - FlatBuffer strings/vectors must be created before the table that references them
-- `Number()` every FlatBuffer bigint, `decodeURI(x.name() || '')` every FlatBuffer string, and
-  read unions via `readPayload`/`readUnion`, on the frontend
+- `Number()` every FlatBuffer bigint, `x.name() || ''` every FlatBuffer string (names arrive plain:
+  never `decodeURI` one), and read unions via `readPayload`/`readUnion`, on the frontend
 - Never hardcode `GameStateType`/`MessageType` integer values — they depend on filesystem
   traversal order in `builder.sh`
 - `GameManager.vue` needs no edits when adding a minigame — routing is automatic dynamic import,

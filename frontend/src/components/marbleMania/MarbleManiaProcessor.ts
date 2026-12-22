@@ -71,7 +71,7 @@ export function parseMarbleManiaHostPayload(data: MiniGamePayloadType): MarbleMa
       pos,
       rotation: e.rotation(),
       finished: e.finished(),
-      player_name: e.playerName() ? decodeURI(e.playerName()!) : undefined,
+      player_name: e.playerName() ?? undefined,
       shape: shape!
     })
   }
@@ -109,7 +109,7 @@ export function parseMarbleManiaResultPayload(data: MiniGamePayloadType): Marble
     const result = payload.results(i)
     if (!result) continue
     results.push({
-      name: decodeURI(result.name() || ''),
+      name: result.name() || '',
       placement: result.placement(),
       time_to_finish: result.timeToFinish(),
       has_finished: result.hasFinished()

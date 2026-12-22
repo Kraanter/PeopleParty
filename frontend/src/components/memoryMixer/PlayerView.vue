@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, toRefs, defineProps } from 'vue'
+import { nextTick, ref } from 'vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import {
   GameStateType,
@@ -28,13 +28,13 @@ import * as flatbuffers from 'flatbuffers'
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuilder'
 import { NCard, NScrollbar } from 'naive-ui'
-import PeoplePartyLogo from '../PeoplePartyLogo.vue'
+import PlayerName from '@/components/shared/PlayerName.vue'
 import type { MinigameView } from '@/components/MinigameView'
 import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
-const props = defineProps<{
+defineProps<{
   width: number
   height: number
 }>()
@@ -132,6 +132,8 @@ const update = (data: MiniGamePayloadType) => {
       const miniGameResultPayload = readPayload(data, MemoryMixerResultPayload)
 
       miniGameResult.value = processMiniGameResult(miniGameResultPayload)
+      // The own row in view: a big party's list is longer than a phone
+      nextTick(() => document.getElementById('ownResult')?.scrollIntoView({ block: 'nearest' }))
 
       break
     }
@@ -162,37 +164,28 @@ defineExpose({
 <template>
   <div
     v-if="viewState == ViewState.Introduction"
-    class="flex flex-col m-2 text-center gap-4 h-full justify-center items-center"
+    class="flex flex-col p-2 text-center gap-4 h-full min-h-0 justify-center items-center"
   >
-    <div class="w-full flex justify-center px-8">
-      <div>
-        <TimeComponent :timeLeft="intro.time_left" />
-      </div>
+    <div class="shrink-0">
+      <TimeComponent :timeLeft="intro.time_left" />
     </div>
-    <div>
-      <div class="w-full h-full mt-4">
-        <p class="text-4xl text-white">{{ intro.description }}</p>
-      </div>
-    </div>
+    <p class="text-4xl text-white">{{ intro.description }}</p>
   </div>
   <div
     v-else-if="viewState == ViewState.MiniGame || viewState == ViewState.RoundResults"
-    class="flex justify-stretch"
+    class="h-full min-h-0 flex flex-col items-center gap-4 p-2"
   >
-    <div class="w-full h-screen flex flex-col justify-center items-center">
-      <div v-if="eliminatedPlayers.includes(websocketStore.clientName)">
-        <n-card class="mb-4">
-          <p class="font-bold text-2xl w-full text-center overflow-ellipsis">
-            You have been eliminated :&#40; <br />Better luck next time!
-          </p>
-        </n-card>
+    <n-card v-if="eliminatedPlayers.includes(websocketStore.clientName)" class="my-auto">
+      <p class="font-bold text-2xl w-full text-center">
+        You have been eliminated :&#40; <br />Better luck next time!
+      </p>
+    </n-card>
+    <template v-else>
+      <div class="shrink-0">
+        <TimeComponent :time-left="grid.timeLeft" />
       </div>
-      <div v-else>
-        <div class="w-full flex justify-center px-8">
-          <div class="mx-auto mb-8">
-            <TimeComponent :time-left="grid.timeLeft" />
-          </div>
-        </div>
+      <!-- The grid takes the rest of the column and sizes its cards to it -->
+      <div class="flex-1 min-h-0 w-full">
         <GridView
           :grid="grid"
           :player-submitted="playerSubmitted"
@@ -201,37 +194,35 @@ defineExpose({
           @click="sendPlayerAction"
         ></GridView>
       </div>
-      <div class="h-48 w-48 -mt-8">
-        <PeoplePartyLogo />
-      </div>
-    </div>
+    </template>
   </div>
-  <div v-else-if="viewState == ViewState.Results">
-    <div class="flex flex-col gap-4 w-full h-full">
-      <p class="text-4xl w-full text-center text-white mt-4">Final Ranking:</p>
-      <n-scrollbar class="-mb-4">
-        <div class="grid gap-4">
-          <div class="mx-auto mb-2 w-4/5" v-for="(player, i) in miniGameResult.results" :key="i">
-            <n-card
-              :style="
-                player.name === websocketStore.clientName
-                  ? 'background-color: var(--color-primary-dark); color: white'
-                  : ''
-              "
-            >
-              <div class="w-full inline-flex justify-between text-2xl px-1">
-                <p class="inline-flex">
-                  <span class="w-16">{{ player.placement }}.</span
-                  ><span class="font-bold col-span-5">{{ player.name }}</span>
-                </p>
-                <p>
-                  Rounds: <span class="font-bold">{{ player.rounds_won }}</span>
-                </p>
-              </div>
-            </n-card>
-          </div>
+  <div v-else-if="viewState == ViewState.Results" class="flex flex-col gap-4 w-full h-full min-h-0">
+    <p class="shrink-0 text-4xl w-full text-center text-white mt-4">Final Ranking:</p>
+    <n-scrollbar class="flex-1 min-h-0">
+      <div class="flex flex-col gap-4 py-2">
+        <div
+          class="mx-auto w-[90%]"
+          v-for="player in miniGameResult.results"
+          :key="player.name"
+          :id="player.name === websocketStore.clientName ? 'ownResult' : undefined"
+        >
+          <n-card
+            :style="
+              player.name === websocketStore.clientName
+                ? 'background-color: var(--color-primary-dark); color: white'
+                : ''
+            "
+          >
+            <div class="w-full flex items-center gap-2 text-2xl min-w-0">
+              <span class="shrink-0 whitespace-nowrap">{{ player.placement }}.</span>
+              <PlayerName :name="player.name" class="flex-1 font-bold" />
+              <span class="shrink-0 whitespace-nowrap">
+                Rounds: <span class="font-bold">{{ player.rounds_won }}</span>
+              </span>
+            </div>
+          </n-card>
         </div>
-      </n-scrollbar>
-    </div>
+      </div>
+    </n-scrollbar>
   </div>
 </template>

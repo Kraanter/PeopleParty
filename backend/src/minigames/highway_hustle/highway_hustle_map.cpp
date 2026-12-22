@@ -16,25 +16,22 @@ HighwayHustle_Map::~HighwayHustle_Map() {
 }
 
 void HighwayHustle_Map::create_players(std::vector<Client *> players) {
-    int car_type = 0; // also determines the starting position
+    // The registry caps the game at 12 players, but someone can join during the introduction, so
+    // there may be more: the 12 car colours repeat, and every 6 players start one column further on
+    int idx = 0;
     for (auto &player : players) {
         if (!player->isHost) {
             Moving_Entity* entity = new Moving_Entity();
-    
-            entity->car_type = car_type;
-            entity->set_dimensions(car_type); // set the dimensions of the car
 
-            // set position on grid depending on the car type
-            if (car_type < 6) {
-                entity->position.x = 10;
-                entity->position.y = y_positions[car_type];
-            } else {
-                entity->position.x = 150;
-                entity->position.y = y_positions[car_type - 6];
-            }
+            entity->car_type = idx % 12;
+            entity->set_dimensions(entity->car_type); // set the dimensions of the car
+
+            // Lanes top to bottom, then the next column
+            entity->position.x = 10 + 140 * (idx / (int)y_positions.size());
+            entity->position.y = y_positions[idx % y_positions.size()];
             this->players.insert(std::pair<Client*, Moving_Entity*>(player, entity));
 
-            car_type++;
+            idx++;
         }
     }
 }

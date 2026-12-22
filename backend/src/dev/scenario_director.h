@@ -77,8 +77,6 @@ public:
 private:
     void pin_settings();
     std::string describe(int input) const;
-    // The scenario's (plain) name for a bot, or the stored name for anyone else
-    std::string plain_name(const Client* client) const;
 
     Game* game;
     const Scenario scenario_;

@@ -2,7 +2,7 @@
 
 #include "test-party.h"
 
-// The MiniGame stage machine (docs/backend-infrastructure-plan.md, Recommendation C) on a
+// The MiniGame stage machine (docs/archive/backend-infrastructure-plan.md, Recommendation C) on a
 // test-only minigame, ticked directly the way Game::advance does: countdown first, then tick. The
 // probe isn't the party's current state, so its finished() is ignored by Game; the full
 // lobby → minigame → leaderboard flow is covered by game-flow-test and minigame-idle-test.

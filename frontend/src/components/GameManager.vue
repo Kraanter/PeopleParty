@@ -101,7 +101,7 @@ watch(
     <div
       ref="containerRef"
       :data-view="mountedView"
-      class="backdrop-blur-xl bg-opacity-50 shadow-lg rounded-xl w-full h-[97dvh] overflow-hidden"
+      class="backdrop-blur-xl bg-opacity-50 shadow-lg rounded-xl w-full flex-1 min-h-0 overflow-hidden"
     >
       <div
         v-if="websocketStore.isPaused"

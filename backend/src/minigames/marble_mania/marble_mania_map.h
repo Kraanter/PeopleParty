@@ -30,9 +30,8 @@ public:
     static constexpr float PHYSICS_SCALE = 100.0f;
 
     // Players
+    // A marble per player (the host is skipped), on a grid in the drop zone
     void CreatePlayers(const std::vector<Client*>& clients);
-    void CreatePlayers(const std::map<int, Client*>& clients);
-    void CreatePlayers(const std::map<int, std::unique_ptr<Client>>& clients);
 
     // Placement: x,y is the joystick direction in [-1..1]. It is stored and applied as a velocity
     // on every Update() until the next input; send (0,0) when the joystick is released.

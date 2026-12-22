@@ -1,8 +1,10 @@
 # Phase 3 (3a + 3b + 3c): the round template and the six round-game conversions
 
+> **Completed** (archived 2026-12-21), with phase 3 of `docs/archive/backend-infrastructure-plan.md`. Kept for reference. Its open frontend follow-ups moved to the frontend fix plan's "Open, not planned" list, now `docs/backlog.md`.
+
 ## Context
 
-`docs/backend-infrastructure-plan.md` is the source of truth (Recommendations D and E, "Scenario
+`docs/archive/backend-infrastructure-plan.md` is the source of truth (Recommendations D and E, "Scenario
 baseline"). Phases 0–2c are done: single-threaded loop, fixed ticks + `Countdown`, the `MiniGame`
 lifecycle base, deterministic scenarios. Six games still run a hand-written round loop inside
 `on_tick` (RightOnTime, Unscrambled, LaunchParty, ShellShuffle, MemoryMixer, TeambasedPong) and still
@@ -36,10 +38,10 @@ all six to it and to `send<T>`, and turns LaunchParty into 2 summed scored round
   - **Possible later use:** phones could echo the round in their input, so the server drops a late
     tap that belongs to the previous round. Not part of Phase 3.
 
-**Done in the planning session:** this file was saved as `docs/phase-3-plan.md`; the 3a/3b/3c rows of
+**Done in the planning session:** this file was saved as `docs/archive/phase-3-plan.md`; the 3a/3b/3c rows of
 the status tracker point at it; and Recommendation D's "Wire fields" paragraph notes the TS
 correction. Each session ends by adding an "Implementation notes" section here (deviations, bugs
-found but not fixed), as `docs/phase-2ab-plan.md` does, and by updating its tracker rows.
+found but not fixed), as `docs/archive/phase-2ab-plan.md` does, and by updating its tracker rows.
 
 ---
 

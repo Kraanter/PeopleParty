@@ -125,9 +125,10 @@ async function imageSizes(page: Page): Promise<Record<string, [number, number]>>
   }
 }
 
-// H3: names not shown whole, in no scroll container and on no canvas hook must be counted by "+M
-// more" elements, or come on screen in their auto-scroll list before the screen changes (sampled on
-// the page clock through the screen's remaining time)
+// H3: names not shown whole, not reachable by scrolling the box that hides them, and on no canvas
+// hook must be counted by "+M more" elements, or come on screen in their auto-scroll list (or be
+// listed by an animated canvas's data-rendered-names) before the screen changes (sampled on the page
+// clock through the screen's remaining time). data-hidden-count is counted once, at the scan
 async function finishH3(
   page: Page,
   device: Device,

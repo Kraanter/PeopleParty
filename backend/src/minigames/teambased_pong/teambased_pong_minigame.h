@@ -3,6 +3,7 @@
 
 #include "../../flatbuffer/messageClass_generated.h"
 #include "../round_minigame.h"
+#include <functional>
 #include <vector>
 #include "teambased_pong_enums.h"
 #include "teambased_pong_player.h"
@@ -35,8 +36,10 @@ public:
     TeambasedPong_MiniGame(Game* game);
     ~TeambasedPong_MiniGame();
 
-    // Also drops a removed player from the teams
+    // Also drops a removed player from the teams, and resends the team prep with them gone
     void clients_changed(int client_id, bool joined) override;
+    // Also resends the team prep to a client that resumes during it
+    void client_resumed(Client* client) override;
 
     std::string get_display_name() override { return "Team-Based Pong"; };
     std::string get_camel_case_name() override { return "teambasedPong"; };
@@ -64,7 +67,10 @@ private:
 
     void send_host_update();
     void send_player_update(Client* client);
-    void send_round_prep_update(); // Shows team assignments before round
+    // Shows team assignments before the round, with the time left. Sent when a round starts, when
+    // the shown second changes, when a roster changes and to a resumed client
+    void send_round_prep_update(const std::function<bool(Client*)>& filter);
+    bool in_round_prep() const;
 };
 
 #endif //PEOPLEPARTY_BACKEND_TEAMBASED_PONG_MINIGAME_H

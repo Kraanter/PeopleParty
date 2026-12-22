@@ -24,6 +24,8 @@ import TeambasedPongPrepView from './TeambasedPongPrepView.vue'
 import TeambasedPongGameView from './TeambasedPongGameView.vue'
 import type { MinigameView } from '@/components/MinigameView'
 import { readPayload } from '@/util/readPayload'
+import AutoScrollList from '@/components/shared/AutoScrollList.vue'
+import PlayerName from '@/components/shared/PlayerName.vue'
 
 defineProps<{
   width: number
@@ -172,51 +174,54 @@ defineExpose({
     <Introduction logoSVG="/assets/logo.svg" :data="intro" />
   </template>
 
-  <template v-else-if="viewState == ViewState.RoundPrep">
-    <div class="m-4 relative flex items-center justify-center w-full h-full">
-      <!-- Background: static pong field with blur -->
-      <div class="absolute inset-0 flex items-center justify-center prep-background">
-        <TeambasedPongPrepView />
+  <div v-else-if="viewState == ViewState.RoundPrep" class="relative w-full h-full min-h-0 p-4">
+    <!-- Background: static pong field with blur -->
+    <div class="absolute inset-0 flex items-center justify-center prep-background">
+      <TeambasedPongPrepView />
+    </div>
+
+    <!-- Foreground: round info + team rosters, each roster scrolling when it doesn't fit -->
+    <div class="relative z-10 h-full min-h-0 flex flex-col items-center gap-4 p-4">
+      <div class="shrink-0 text-5xl text-white font-bold">
+        Round {{ roundPrepData.current_round }}
       </div>
-
-      <!-- Foreground: round info + team rosters -->
-      <div class="relative z-10 flex flex-col items-center justify-center w-full h-full p-8">
-        <div class="text-5xl text-white font-bold mb-8">
-          Round {{ roundPrepData.current_round }}
+      <div class="shrink-0 text-3xl text-white mb-4">
+        Starting in {{ formatTime(roundPrepData.time_left) }}s
+      </div>
+      <div class="flex-1 min-h-0 w-full max-w-[56rem] flex items-start gap-8">
+        <div
+          class="flex-1 min-w-0 max-h-full min-h-0 flex flex-col bg-green-700 bg-opacity-50 rounded-lg p-6"
+        >
+          <div class="shrink-0 text-3xl text-white font-bold mb-4">Team A (Green)</div>
+          <AutoScrollList
+            class="text-2xl text-white"
+            :items="roundPrepData.team_a_players"
+            :item-key="(player) => player.name"
+            list-class="flex flex-col gap-1"
+          >
+            <template #item="{ item: player }">
+              <PlayerName :name="player.name" />
+            </template>
+          </AutoScrollList>
         </div>
-        <div class="text-3xl text-white mb-8">
-          Starting in {{ formatTime(roundPrepData.time_left) }}s
-        </div>
-
-        <div class="flex justify-between w-full max-w-4xl">
-          <div class="flex-1 bg-green-700 bg-opacity-50 rounded-lg p-6 mr-4">
-            <div class="text-3xl text-white font-bold mb-4">Team A (Green)</div>
-            <div class="text-white">
-              <div
-                v-for="player in roundPrepData.team_a_players"
-                :key="player.name"
-                class="text-2xl mb-1"
-              >
-                {{ player.name }}
-              </div>
-            </div>
-          </div>
-          <div class="flex-1 bg-red-700 bg-opacity-50 rounded-lg p-6 ml-4">
-            <div class="text-3xl text-white font-bold mb-4">Team B (Red)</div>
-            <div class="text-white">
-              <div
-                v-for="player in roundPrepData.team_b_players"
-                :key="player.name"
-                class="text-2xl mb-1"
-              >
-                {{ player.name }}
-              </div>
-            </div>
-          </div>
+        <div
+          class="flex-1 min-w-0 max-h-full min-h-0 flex flex-col bg-red-700 bg-opacity-50 rounded-lg p-6"
+        >
+          <div class="shrink-0 text-3xl text-white font-bold mb-4">Team B (Red)</div>
+          <AutoScrollList
+            class="text-2xl text-white"
+            :items="roundPrepData.team_b_players"
+            :item-key="(player) => player.name"
+            list-class="flex flex-col gap-1"
+          >
+            <template #item="{ item: player }">
+              <PlayerName :name="player.name" />
+            </template>
+          </AutoScrollList>
         </div>
       </div>
     </div>
-  </template>
+  </div>
 
   <template v-else-if="viewState == ViewState.MiniGame">
     <div class="flex flex-col w-full h-full p-4">
@@ -238,62 +243,81 @@ defineExpose({
     </div>
   </template>
 
-  <template v-else-if="viewState == ViewState.RoundResult">
-    <div class="flex flex-col items-center justify-center w-full h-full p-8">
-      <div class="text-6xl text-white font-bold mb-8">{{ getRoundWinnerText() }}</div>
+  <div
+    v-else-if="viewState == ViewState.RoundResult"
+    class="w-full h-full min-h-0 flex flex-col items-center gap-4 p-8"
+  >
+    <div class="shrink-0 max-w-full text-6xl text-white font-bold mb-4">
+      <p
+        v-if="roundResult.round_winner === PongRoundWinner.SINGLE_WINNER"
+        class="flex gap-4 min-w-0 whitespace-nowrap"
+      >
+        <PlayerName :name="roundResult.winning_player_name" /><span class="shrink-0">Wins!</span>
+      </p>
+      <template v-else>{{ getRoundWinnerText() }}</template>
+    </div>
+    <!-- By design (owner, 2026-12-18): the next round's teams, not who was knocked out -->
+    <template v-if="roundResult.has_next_round">
+      <div class="shrink-0 text-4xl text-white mb-4">Next Round Teams:</div>
+      <div class="flex-1 min-h-0 w-full max-w-[56rem] flex items-start gap-8">
+        <div
+          class="flex-1 min-w-0 max-h-full min-h-0 flex flex-col bg-green-700 bg-opacity-50 rounded-lg p-6"
+        >
+          <div class="shrink-0 text-3xl text-white font-bold mb-4">Team A (Green)</div>
+          <AutoScrollList
+            class="text-2xl text-white"
+            :items="roundResult.next_team_a_players"
+            :item-key="(player) => player.name"
+            list-class="flex flex-col gap-1"
+          >
+            <template #item="{ item: player }">
+              <PlayerName :name="player.name" />
+            </template>
+          </AutoScrollList>
+        </div>
+        <div
+          class="flex-1 min-w-0 max-h-full min-h-0 flex flex-col bg-red-700 bg-opacity-50 rounded-lg p-6"
+        >
+          <div class="shrink-0 text-3xl text-white font-bold mb-4">Team B (Red)</div>
+          <AutoScrollList
+            class="text-2xl text-white"
+            :items="roundResult.next_team_b_players"
+            :item-key="(player) => player.name"
+            list-class="flex flex-col gap-1"
+          >
+            <template #item="{ item: player }">
+              <PlayerName :name="player.name" />
+            </template>
+          </AutoScrollList>
+        </div>
+      </div>
+    </template>
+  </div>
 
-      <template v-if="roundResult.has_next_round">
-        <div class="text-4xl text-white mb-8">Next Round Teams:</div>
-        <div class="flex justify-between w-full max-w-4xl">
-          <div class="flex-1 bg-green-700 bg-opacity-50 rounded-lg p-4 mr-4">
-            <div class="text-3xl text-white font-bold mb-3">Team A (Green)</div>
-            <div class="text-white">
-              <div
-                v-for="player in roundResult.next_team_a_players"
-                :key="player.name"
-                class="text-2xl mb-1"
-              >
-                {{ player.name }}
-              </div>
-            </div>
+  <div
+    v-else-if="viewState == ViewState.Results"
+    class="w-full h-full min-h-0 flex flex-col items-center gap-4 p-8"
+  >
+    <div class="shrink-0 text-5xl text-white font-bold mb-4">Final Results</div>
+    <AutoScrollList
+      class="flex-1 w-full max-w-[48rem]"
+      :items="results.results"
+      :item-key="(result) => result.name"
+      list-class="flex flex-col gap-2"
+    >
+      <template #item="{ item: result }">
+        <div class="flex items-center gap-4 bg-gray-800 bg-opacity-70 rounded-lg p-3 min-w-0">
+          <div class="w-16 shrink-0 text-4xl text-white font-bold text-center">
+            {{ result.placement }}
           </div>
-          <div class="flex-1 bg-red-700 bg-opacity-50 rounded-lg p-4 ml-4">
-            <div class="text-3xl text-white font-bold mb-3">Team B (Red)</div>
-            <div class="text-white">
-              <div
-                v-for="player in roundResult.next_team_b_players"
-                :key="player.name"
-                class="text-2xl mb-1"
-              >
-                {{ player.name }}
-              </div>
-            </div>
+          <PlayerName :name="result.name" class="flex-1 text-3xl text-white" />
+          <div class="shrink-0 whitespace-nowrap text-2xl text-white">
+            {{ result.rounds_won }} rounds won
           </div>
         </div>
       </template>
-    </div>
-  </template>
-
-  <template v-else-if="viewState == ViewState.Results">
-    <div class="flex flex-col items-center justify-center w-full h-full p-8">
-      <div class="text-6xl text-white font-bold mb-8">Final Results</div>
-      <div class="w-full max-w-2xl">
-        <div
-          v-for="result in results.results"
-          :key="result.name"
-          class="flex justify-between items-center bg-gray-800 bg-opacity-70 rounded-lg p-4 mb-3"
-        >
-          <div class="flex items-center gap-4">
-            <div class="text-4xl text-white font-bold w-16 text-center">
-              {{ result.placement }}
-            </div>
-            <div class="text-3xl text-white">{{ result.name }}</div>
-          </div>
-          <div class="text-2xl text-white">{{ result.rounds_won }} rounds won</div>
-        </div>
-      </div>
-    </div>
-  </template>
+    </AutoScrollList>
+  </div>
 </template>
 
 <style scoped>

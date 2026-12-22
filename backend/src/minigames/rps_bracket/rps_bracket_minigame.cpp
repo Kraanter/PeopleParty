@@ -2,10 +2,12 @@
 // Created by itssiem on 6/7/24.
 //
 
+#include <bit>
 #include <cmath>
 #include "rps_bracket_minigame.h"
 #include "../../game.h"
 #include "../../util/random.h"
+#include "../../util/ranking.h"
 
 RPSBracket_MiniGame::RPSBracket_MiniGame(Game *game) : MiniGame(game, 500 MILLISECONDS) {
     result_duration = 5 SECONDS;
@@ -94,7 +96,7 @@ void RPSBracket_MiniGame::evaluate_match(RPS_Match* match) {
     if (match->player1->removed != match->player2->removed) {
         Client* loser = match->player1->removed ? match->player1 : match->player2;
         match->winner = match->player1->removed ? match->player2 : match->player1;
-        minigame_result.push(loser);
+        knock_out(match, loser);
         promote_winners();
         return;
     }
@@ -103,10 +105,10 @@ void RPSBracket_MiniGame::evaluate_match(RPS_Match* match) {
     if (match->player1_choice == NONE && match->player2_choice == NONE) {
         if (pp::random_int(0, 1) == 0) {
             match->winner = match->player1;
-            minigame_result.push(match->player2);
+            knock_out(match, match->player2);
         } else {
             match->winner = match->player2;
-            minigame_result.push(match->player1);
+            knock_out(match, match->player1);
         }
         promote_winners();
         return;
@@ -116,10 +118,10 @@ void RPSBracket_MiniGame::evaluate_match(RPS_Match* match) {
     if (match->player1_choice == NONE || match->player2_choice == NONE) {
         if (match->player1_choice == NONE) {
             match->winner = match->player2;
-            minigame_result.push(match->player1);
+            knock_out(match, match->player1);
         } else {
             match->winner = match->player1;
-            minigame_result.push(match->player2);
+            knock_out(match, match->player2);
         }
         promote_winners();
         return;
@@ -133,16 +135,16 @@ void RPSBracket_MiniGame::evaluate_match(RPS_Match* match) {
         return;
     } else if (match->player1_choice == ROCK && match->player2_choice == SCISSORS) {
         match->winner = match->player1;
-        minigame_result.push(match->player2);
+        knock_out(match, match->player2);
     } else if (match->player1_choice == PAPER && match->player2_choice == ROCK) {
         match->winner = match->player1;
-        minigame_result.push(match->player2);
+        knock_out(match, match->player2);
     } else if (match->player1_choice == SCISSORS && match->player2_choice == PAPER) {
         match->winner = match->player1;
-        minigame_result.push(match->player2);
+        knock_out(match, match->player2);
     } else {
         match->winner = match->player2;
-        minigame_result.push(match->player1);
+        knock_out(match, match->player1);
     }
 
     promote_winners();
@@ -209,7 +211,7 @@ void RPSBracket_MiniGame::update_matches(int delta_time) {
 
 void RPSBracket_MiniGame::on_tick(int delta_time) {
     if (matches[0].winner != nullptr) {
-        minigame_result.push(matches[0].winner);
+        knockouts.emplace_back(matches[0].winner, -1);
         // No return: the rest of this last tick still sends the host the final bracket
         end_game();
     }
@@ -234,39 +236,18 @@ void RPSBracket_MiniGame::send_host_update() {
 }
 
 void RPSBracket_MiniGame::send_results() {
-    // No result payload: the final bracket, sent by the last on_tick, stays on screen. Never call
-    // getMinigameResult() here, it pops the bracket stack (and this runs again on every resume).
+    // No result payload: the final bracket, sent by the last on_tick, stays on screen
 }
 
 std::vector<std::pair<Client *, int>> RPSBracket_MiniGame::getMinigameResult() {
-    std::vector<Client *> res;
-    while (!minigame_result.empty()) {
-        res.push_back(minigame_result.top());
-        minigame_result.pop();
-    }
+    return rank_by(
+        knockouts, [](const std::pair<Client*, int>& k) { return k.first; },
+        [](const std::pair<Client*, int>& a, const std::pair<Client*, int>& b) { return a.second < b.second; });
+}
 
-    // give placement to players (players can have the same placement for example there are 2 on placement 3)
-    int current_placement = 1;
-    int players_same_left = 1; // counter
-    std::vector<std::pair<Client *, int>> result;
-
-    for (int i = 0; i < res.size(); i++) {
-        if (players_same_left == 1) {
-            result.push_back(std::make_pair(res[i], current_placement));
-
-            if (current_placement == 1) {
-                current_placement++;
-            } else {
-                current_placement = current_placement * 2 - 1;
-            }
-            players_same_left = current_placement - 1;
-        } else {
-            result.push_back(std::make_pair(res[i], current_placement));
-            players_same_left--;
-        }
-    }
-
-    return result;
+void RPSBracket_MiniGame::knock_out(const RPS_Match* match, Client* loser) {
+    const auto index = static_cast<unsigned>(match - matches.data());
+    knockouts.emplace_back(loser, static_cast<int>(std::bit_width(index + 1)) - 1);
 }
 
 void RPSBracket_MiniGame::process_input(const MiniGamePayloadType *payload, Client *from) {

@@ -64,7 +64,7 @@ export function parseShellShuffleRoundResult(data: MiniGamePayloadType): ShellSh
     )
     if (r) {
       player_results.push({
-        name: decodeURI(r.name() || ''),
+        name: r.name() || '',
         was_correct: r.wasCorrect(),
         guessed_cup: r.guessedCup()
       })
@@ -87,7 +87,7 @@ export function parseShellShuffleResult(data: MiniGamePayloadType): ShellShuffle
     const r: FBShellShuffleResultPair | null = payload.results(i, new FBShellShuffleResultPair())
     if (r) {
       results.push({
-        name: decodeURI(r.name() || ''),
+        name: r.name() || '',
         placement: r.placement(),
         rounds_survived: r.roundsSurvived()
       })

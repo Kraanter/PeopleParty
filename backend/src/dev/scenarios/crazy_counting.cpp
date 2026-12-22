@@ -26,8 +26,9 @@ ScenarioInput submit(int player, int at) {
 }  // namespace crazy_counting
 
 // Closest count first, then submitted before not, then the earliest last change. Ann and Bob both
-// count exactly and submit, Ann first; Cat is 2 off; Dan is 3 off and never submits (so the game
-// runs its full 30 s).
+// count exactly and submit, Ann first; Cat is 2 over; Dan is 3 over (over, so the count can't clamp
+// at 0 for any seed) and submits last. Everyone submits, so the game ends early: the host's last
+// frame names all four (the crowd keeps idle players for the timeout).
 Scenario crazy_counting_basic() {
     Scenario s;
     s.name = "crazy_counting_basic";
@@ -39,10 +40,11 @@ Scenario crazy_counting_basic() {
         crazy_counting::count_to(0, 2000, 0),
         crazy_counting::count_to(1, 2000, 0),
         crazy_counting::count_to(2, 3000, 2),
-        crazy_counting::count_to(3, 3000, -3),
+        crazy_counting::count_to(3, 3000, 3),
         crazy_counting::submit(0, 5000),
         crazy_counting::submit(2, 6000),
         crazy_counting::submit(1, 8000),
+        crazy_counting::submit(3, 9000),
     };
     s.expected_placements = {{"Ann", 1}, {"Bob", 2}, {"Cat", 3}, {"Dan", 4}};
     return s;

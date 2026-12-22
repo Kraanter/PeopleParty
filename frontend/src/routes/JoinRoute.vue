@@ -11,6 +11,8 @@ import Leaderboard from '@/components/leaderboard/Leaderboard.vue'
 import { storeToRefs } from 'pinia'
 import { useViewStore, ViewState } from '@/stores/viewStore'
 import { useReleasesStore } from '@/stores/releasesStore'
+import PlayerFrame from '@/components/shared/PlayerFrame.vue'
+import { checkPlayerName } from '@/util/playerName'
 
 const websocketStore = useWebSocketStore()
 const { partyCode } = storeToRefs(websocketStore)
@@ -66,12 +68,18 @@ const debounceCodeString = debounce(() => (codeString.value = getCodeString()), 
 watch(() => getCodeString(), debounceCodeString)
 
 const codeString = ref(getCodeString())
+// The name policy (docs/ui-requirements.md §2), checked while typing; the backend checks it again
+const nameCheck = computed(() => checkPlayerName(username.value))
 const joinable = computed(
-  () => codeString.value?.length === partyCodeLength && username.value.length > 1
+  () => codeString.value?.length === partyCodeLength && nameCheck.value.name !== undefined
 )
 
 const joining = computed(() => !!joinPromise.value)
-const hasError = computed(() => !!error.value)
+// A refused join's message, else what the policy says about the name typed so far
+const shownError = computed(
+  () => error.value || (username.value ? nameCheck.value.error : '') || ''
+)
+const hasError = computed(() => !!shownError.value)
 
 const partyCodeLength = 4
 
@@ -132,19 +140,20 @@ const keyDown = (index: number, event: KeyboardEvent) => {
 }
 
 const join = () => {
-  if (username.value.length < 2) {
-    error.value = 'Username must be at least 2 characters long.'
-  } else {
-    if (joinPromise.value) return
-    joinPromise.value = new Promise<void>(() => {
-      websocketStore.join(codeString.value, username.value)
-    })
+  const name = nameCheck.value.name
+  if (name === undefined) {
+    error.value = nameCheck.value.error ?? ''
+    return
   }
+  if (codeString.value?.length !== partyCodeLength || joinPromise.value) return
+  joinPromise.value = new Promise<void>(() => {
+    websocketStore.join(codeString.value, name)
+  })
 }
 </script>
 <template>
-  <div class="grid grid-rows-3 grid-cols-1 justify-center">
-    <div class="row-span-3" v-if="viewState == ViewState.Leaderboard">
+  <PlayerFrame>
+    <div class="flex-1 min-h-0" v-if="viewState == ViewState.Leaderboard">
       <Leaderboard :data="viewData" />
     </div>
 
@@ -153,11 +162,11 @@ const join = () => {
       :data="viewData"
       :is-host="false"
       v-if="viewState === ViewState.MiniGame"
-      class="row-span-3"
+      class="flex-1 min-h-0"
     />
 
     <!-- Joined message -->
-    <n-card class="max-w-md m-auto row-start-2" v-if="viewState === ViewState.PartyPrep">
+    <n-card class="max-w-md m-auto" v-if="viewState === ViewState.PartyPrep">
       <div class="flex flex-col justify-center items-center gap-8">
         <div>
           <svg class="size-32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -222,13 +231,13 @@ const join = () => {
 
     <!-- ViewState === None -->
     <template v-if="viewState === ViewState.None">
-      <div class="w-full h-full">
+      <div class="w-full flex-1 min-h-0">
         <PeoplePartyLogo />
       </div>
-      <n-card class="max-w-md m-auto">
+      <n-card class="max-w-md mx-auto shrink-0">
         <n-h1 class="mb-6 text-center">Join a Party!</n-h1>
 
-        <div class="grid grid-rows-1 h-full grid-cols-4 justify-between gap-4 w-full">
+        <div class="grid grid-cols-4 justify-between gap-4 w-full">
           <input
             v-bind:key="i"
             v-for="i in partyCodeLength"
@@ -258,7 +267,7 @@ const join = () => {
             placeholder="Username"
             size="large"
             class="w-full"
-            :builtin-theme-overrides="{ fontSizeLarge: '16px' }"
+            :builtin-theme-overrides="{ fontSizeLarge: '16px', heightLarge: '3rem' }"
             @keydown.enter="join"
             :loading="joining"
             :disabled="joining"
@@ -267,16 +276,18 @@ const join = () => {
 
         <!-- Error message -->
         <n-collapse-transition :show="hasError">
-          <p class="text-red-500 text-center mt-4">{{ error }}</p>
+          <p class="text-red-500 text-center mt-4">{{ shownError }}</p>
         </n-collapse-transition>
 
         <!-- Join button -->
         <n-collapse-transition :show="joinable" class="flex justify-center mt-6">
+          <!-- 3rem: a 48 px touch target, as the name field above (Naive's large is 40 px; spec S1) -->
           <n-button
             id="joinButton"
             :disabled="!joinable || joining"
             type="primary"
             size="large"
+            :theme-overrides="{ heightLarge: '3rem' }"
             @click="join"
           >
             Join Party
@@ -284,7 +295,8 @@ const join = () => {
         </n-collapse-transition>
       </n-card>
 
-      <div class="grid grid-cols-4 justify-between w-full bottom-0 m-auto mb-14">
+      <!-- In the card's width and padding, so the page's content is centred (H7) -->
+      <div class="flex-1 grid grid-cols-4 content-end w-full max-w-md mx-auto px-6 pb-2 pt-4">
         <router-link to="/releases" class="flex underline" target="_blank">{{
           releasesStore.versionNumber
         }}</router-link>
@@ -295,5 +307,5 @@ const join = () => {
         </div>
       </div>
     </template>
-  </div>
+  </PlayerFrame>
 </template>

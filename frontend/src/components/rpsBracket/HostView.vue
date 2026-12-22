@@ -60,7 +60,7 @@ defineExpose({ update } satisfies MinigameView)
 </script>
 <template>
   <template v-if="viewState == ViewState.Introduction">
-    <div>
+    <div class="h-full">
       <Introduction :data="intro" logoSVG="/assets/games/rpsBracket/rpsBracketLogo.svg" />
     </div>
   </template>

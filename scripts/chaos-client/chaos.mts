@@ -222,7 +222,7 @@ async function joinBot(party: Party, name: string): Promise<Bot> {
   const bot = { name, token: '' } as Bot
   bot.brain = new BotBrain(rng, (bytes) => send(bot.conn, bytes))
   let join: { success: boolean; token: string } | undefined
-  bot.conn = await open(`/join/${party.roomId}/${name}`, name, (m) => {
+  bot.conn = await open(`/join/${party.roomId}/${encodeURIComponent(name)}`, name, (m) => {
     join ??= readJoin(m)
     const mg = readMiniGame(m)
     if (mg) bot.brain.onMiniGame(mg)

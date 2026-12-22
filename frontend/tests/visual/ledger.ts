@@ -1,4 +1,4 @@
-// The known-issues ledger (docs/test-infrastructure-plan.md, T3): every hard-check failure the
+// The known-issues ledger (docs/archive/test-infrastructure-plan.md, T3): every hard-check failure the
 // frontend has today, so the suite is green against it and red on anything else. An entry is one
 // contact sheet (fixture, recipient, screen) and one check, with the devices it fails at.
 //
@@ -19,7 +19,7 @@ export const LEDGER_PATH = path.join(FRONTEND_DIR, 'tests/visual/known-issues.js
 export const UNTRIAGED = 'untriaged'
 
 const ABOUT = [
-  "The visual suite's known-issues ledger: the frontend backlog of hard-check failures (docs/test-infrastructure-plan.md, T3; the checks are docs/ui-requirements.md §5).",
+  "The visual suite's known-issues ledger: the frontend backlog of hard-check failures (docs/archive/test-infrastructure-plan.md, T3; the checks are docs/ui-requirements.md §5).",
   'One entry per contact sheet (fixture, recipient, screen) and check, with the devices it fails at. A failure without an entry is NEW and a listed one that passes is FIXED: both make npm run test:visual red.',
   'Never add an entry to turn a real failure green outside a triage, and never for a new game\'s own screens: a newly finished game gets entries only for shared causes, with the note the other games carry (the verify-ui skill). --record-ledger adds the NEW failures (note "untriaged"); --prune-ledger removes FIXED and STALE ones.',
   'The ledger knows that a check fails on a screen at a device, not why: a second cause on an already failing screen stays known until the first is fixed. The report\'s "Failures by cause" shows what fails.'

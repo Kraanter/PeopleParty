@@ -9,7 +9,7 @@
 #include "../src/minigames/right_on_time/right_on_time_mini_game.h"
 #include "../src/minigames/unscrambled/unscrambled_mini_game.h"
 
-// The round loop (src/minigames/round_minigame.h, docs/phase-3-plan.md) on a test-only round game,
+// The round loop (src/minigames/round_minigame.h, docs/archive/phase-3-plan.md) on a test-only round game,
 // ticked directly the way Game::advance does: countdown first, then tick. The probe isn't the
 // party's current state; it registers the party's players when PLAYING starts, like a real game.
 

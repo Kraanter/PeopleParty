@@ -16,7 +16,6 @@ import { computed, ref } from 'vue'
 import { buildMessage, buildMiniGamePayload } from '../../util/flatbufferMessageBuilder'
 import * as flatbuffers from 'flatbuffers'
 import PartyButton from '../PartyButton.vue'
-import PeoplePartyLogo from '../PeoplePartyLogo.vue'
 import type { IntroductionData } from '../introduction/Introduction.vue'
 import TimeComponent from '../TimeComponent.vue'
 import type { MinigameView } from '@/components/MinigameView'
@@ -120,112 +119,108 @@ const sendPlayerAction = (action: Input) => {
 <template>
   <div
     v-if="viewState == ViewState.Introduction"
-    class="flex flex-col m-2 text-center gap-4 h-full justify-center items-center"
+    class="flex flex-col p-2 text-center gap-4 h-full min-h-0 justify-center items-center"
   >
-    <div class="w-full flex justify-center px-8">
-      <div>
-        <TimeComponent :timeLeft="intro.time_left" />
-      </div>
+    <div class="shrink-0">
+      <TimeComponent :timeLeft="intro.time_left" />
     </div>
-    <div>
-      <div class="w-full h-full mt-16">
-        <p class="text-4xl text-white">{{ intro.description }}</p>
-      </div>
-    </div>
+    <p class="text-4xl text-white">{{ intro.description }}</p>
   </div>
+  <!-- The count card on top, the controls in the bottom two fifths -->
   <div
     v-else-if="viewState == ViewState.MiniGame || viewState == ViewState.Results"
-    class="w-full h-full grid grid-cols-1 grid-rows-5 max-w-sm mx-auto"
+    class="w-full h-full min-h-0 flex flex-col gap-2"
   >
-    <div class="w-full h-full flex justify-center items-center row-span-3 bg-black">
+    <div class="flex-1 min-h-0 w-full bg-black p-4">
       <div
         style="box-shadow: inset 0.3em 0.3em var(--color-primary)"
-        class="bg-slate-100 p-8 rounded-2xl h-3/4 w-full m-16"
+        class="bg-slate-100 p-4 rounded-2xl w-full h-full flex flex-col items-center justify-between text-center"
       >
-        <div class="flex flex-col items-center h-full justify-between">
-          <div class="text-4xl flex text-center">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke-width="1.5"
-              stroke="currentColor"
-              class="w-6 h-6 mt-2 mr-4"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-              />
-            </svg>
-            {{ formatMilliseconds(latestData.timeLeft) }}
-          </div>
-          <div
-            class="text-8xl"
+        <div class="shrink-0 text-4xl flex items-center">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke-width="1.5"
+            stroke="currentColor"
+            class="w-6 h-6 mr-4"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
+            />
+          </svg>
+          {{ formatMilliseconds(latestData.timeLeft) }}
+        </div>
+        <!-- The guess; after the round, struck through beside the right answer when it was off -->
+        <div class="shrink-0 flex items-center gap-6">
+          <span
+            class="text-7xl"
             :class="{
               'diagonal-strike':
                 viewState == ViewState.Results && Math.abs(result - latestData.int) != 0
             }"
+            >{{ latestData.int }}</span
           >
-            {{ latestData.int }}
-          </div>
-          <div v-if="viewState == ViewState.Results">
-            <div v-if="Math.abs(result - latestData.int) == 0">
-              <p class="text-2xl">Good job, you are spot on!</p>
-            </div>
-            <div v-else>
-              <p class="text-6xl text-primary" style="position: relative; top: -25px; left: 70px">
-                {{ result }}
-              </p>
-              <p class="text-2xl">
-                You were
-                <span class="text-primary text-3xl">{{ Math.abs(result - latestData.int) }}</span>
-                off
-              </p>
-            </div>
-          </div>
-          <div class="text-8xl">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              class="w-16 h-16"
-            >
-              <path
-                v-if="latestData.submitted"
-                fill-rule="evenodd"
-                d="M12 1.5a5.25 5.25 0 0 0-5.25 5.25v3a3 3 0 0 0-3 3v6.75a3 3 0 0 0 3 3h10.5a3 3 0 0 0 3-3v-6.75a3 3 0 0 0-3-3v-3c0-2.9-2.35-5.25-5.25-5.25Zm3.75 8.25v-3a3.75 3.75 0 1 0-7.5 0v3h7.5Z"
-                clip-rule="evenodd"
-              />
-
-              <path
-                v-else
-                d="M18 1.5c2.9 0 5.25 2.35 5.25 5.25v3.75a.75.75 0 0 1-1.5 0V6.75a3.75 3.75 0 1 0-7.5 0v3a3 3 0 0 1 3 3v6.75a3 3 0 0 1-3 3H3.75a3 3 0 0 1-3-3v-6.75a3 3 0 0 1 3-3h9v-3c0-2.9 2.35-5.25 5.25-5.25Z"
-              />
-            </svg>
-          </div>
+          <span
+            v-if="viewState == ViewState.Results && Math.abs(result - latestData.int) != 0"
+            class="text-6xl text-primary"
+            >{{ result }}</span
+          >
         </div>
+        <template v-if="viewState == ViewState.Results">
+          <p v-if="Math.abs(result - latestData.int) == 0" class="shrink-0 text-2xl">
+            Good job, you are spot on!
+          </p>
+          <p v-else class="shrink-0 text-2xl">
+            You were
+            <span class="text-primary text-3xl">{{ Math.abs(result - latestData.int) }}</span>
+            off
+          </p>
+        </template>
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          class="shrink-0 w-12 h-12"
+        >
+          <path
+            v-if="latestData.submitted"
+            fill-rule="evenodd"
+            d="M12 1.5a5.25 5.25 0 0 0-5.25 5.25v3a3 3 0 0 0-3 3v6.75a3 3 0 0 0 3 3h10.5a3 3 0 0 0 3-3v-6.75a3 3 0 0 0-3-3v-3c0-2.9-2.35-5.25-5.25-5.25Zm3.75 8.25v-3a3.75 3.75 0 1 0-7.5 0v3h7.5Z"
+            clip-rule="evenodd"
+          />
+
+          <path
+            v-else
+            d="M18 1.5c2.9 0 5.25 2.35 5.25 5.25v3.75a.75.75 0 0 1-1.5 0V6.75a3.75 3.75 0 1 0-7.5 0v3a3 3 0 0 1 3 3v6.75a3 3 0 0 1-3 3H3.75a3 3 0 0 1-3-3v-6.75a3 3 0 0 1 3-3h9v-3c0-2.9 2.35-5.25 5.25-5.25Z"
+          />
+        </svg>
       </div>
     </div>
+    <!-- Lock on the left, + and - on the right, each a square of half the area's height -->
     <div
-      class="w-full h-full row-span-2 bg-secondary rounded-lg grid-cols-2 grid-rows-2 grid gap-4 p-8 pt-[20%]"
+      class="shrink-0 h-2/5 min-h-0 bg-secondary rounded-lg p-4 flex gap-4 [container-type:size]"
     >
-      <div class="relative">
+      <div class="flex-1 min-w-0">
         <PartyButton
           :disabled="isDisabled"
           @click="sendPlayerAction(Input.Submit)"
-          btnClass="bg-sky-400 absolute h-2/3 w-full"
+          btnClass="bg-sky-400"
           >Lock</PartyButton
         >
       </div>
-      <div class="relative">
-        <div class="grid grid-cols-2 grid-rows-2">
+      <div class="shrink-0 flex flex-col gap-4">
+        <div class="size-[calc((100cqh_-_1rem)/2)]">
           <PartyButton
             :disabled="isDisabled"
             @click="sendPlayerAction(Input.Increase)"
-            btnClass="rounded-full col-start-2 aspect-square"
+            btnClass="rounded-full"
             >+</PartyButton
           >
+        </div>
+        <div class="size-[calc((100cqh_-_1rem)/2)]">
           <PartyButton
             :disabled="isDisabled"
             @click="sendPlayerAction(Input.Decrease)"
@@ -234,7 +229,6 @@ const sendPlayerAction = (action: Input) => {
           >
         </div>
       </div>
-      <PeoplePartyLogo />
     </div>
   </div>
 </template>

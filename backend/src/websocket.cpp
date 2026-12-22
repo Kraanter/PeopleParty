@@ -8,6 +8,7 @@
 #include "util/socketdata.h"
 #include "util/connection.h"
 #include "util/game_loop.h"
+#include "util/player_name.h"
 #include "dev/scenario_director.h"
 #include "dev/scenarios/scenarios.h"
 
@@ -204,10 +205,12 @@ void WebSocket::init() {
                 std::cout << "connection started with join" << std::endl;
 
                 std::string room = std::string(req->getParameter("room"));
-                std::string name = std::string(req->getParameter("name"));
+                // The name segment is percent-encoded: decoded and checked once here, and stored and
+                // sent plain from then on (util/player_name.h)
+                std::optional<std::string> name = normalize_player_name(req->getParameter("name"));
 
                 int party_id = 0;
-                if (!parse_room_code(room, party_id) || name == "") {
+                if (!parse_room_code(room, party_id) || !name) {
                   res->writeStatus("400");
                   res->write("Invalid parameters");
                   res->end();
@@ -230,22 +233,24 @@ void WebSocket::init() {
                    return;
                  }
 
-                 bool uniuqeName = true;
-                  for (auto &client : party_repository[party_id]->get_clients()) {
-                    if (client->name == name) {
-                      uniuqeName = false;
-                      break;
-                    }
-                  }
-                 
-                 if (!uniuqeName) {
+                 // Unique among the party's players (a detached player's name stays reserved), on
+                 // the plain name. The host isn't a player, so its internal name doesn't count
+                 bool unique_name = true;
+                 for (auto &client : party_repository[party_id]->get_clients()) {
+                   if (!client->isHost && client->name == *name) {
+                     unique_name = false;
+                     break;
+                   }
+                 }
+
+                 if (!unique_name) {
                    res->writeStatus("400");
                    res->write("Invalid name, already in use");
                    res->end();
                    return;
-                 };
+                 }
 
-                 Client *c = client_repository.CreateClient(name, party_repository[party_id]);
+                 Client *c = client_repository.CreateClient(*name, party_repository[party_id]);
                  // Detached until .open attaches the socket, so an aborted upgrade gets swept
                  c->detached = true;
                  c->detached_at = std::chrono::steady_clock::now();

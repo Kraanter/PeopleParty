@@ -1,4 +1,4 @@
-// The visual suite (docs/test-infrastructure-plan.md T2, docs/ui-requirements.md). Run it through
+// The visual suite (docs/archive/test-infrastructure-plan.md T2, docs/ui-requirements.md). Run it through
 // `npm run test:visual`, which records the fixtures first and builds the report afterwards.
 import { defineConfig } from '@playwright/test'
 import { GROUPS, projectUse, type GroupId } from './tests/visual/devices'

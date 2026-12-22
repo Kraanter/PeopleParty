@@ -13,7 +13,7 @@ class GameState;
 // Records every frame each client of a scenario party receives (Party::send_message: the lobby, the
 // minigame, the leaderboard, pauses), so a scenario run becomes a fixture the frontend visual suite
 // replays without a backend (PP_SCENARIO_RECORD, tests/scenario-test.cpp). See
-// docs/test-infrastructure-plan.md, T1.
+// docs/archive/test-infrastructure-plan.md, T1.
 
 // What a frame showed when it was sent. Names, never enum integers: GameStateType and MessageType
 // values depend on the order the schemas were built in.

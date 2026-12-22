@@ -17,7 +17,7 @@ import {
   PartyPrepType,
   Payload
 } from '@/flatbuffers/messageClass'
-import { watch } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { useReleasesStore } from '@/stores/releasesStore'
 import { format } from 'date-fns'
 
@@ -41,6 +41,10 @@ const viewStore = useViewStore()
 const { viewState, viewData } = storeToRefs(viewStore)
 
 const releasesStore = useReleasesStore()
+
+// Host pages scale rem with the screen (main.css, html.host-scale): views are designed at 1080p
+onMounted(() => document.documentElement.classList.add('host-scale'))
+onUnmounted(() => document.documentElement.classList.remove('host-scale'))
 
 const host = () => {
   websocketStore.host()

@@ -23,14 +23,9 @@ watch(value, (newValue, oldValue) => {
 })
 </script>
 <template>
-  <div class="m-8">
-    <div
-      class="lights-container grid grid-cols-4 justify-center text-center h-full w-full bg-black"
-    >
-      <div class="m-4 justify-center" v-for="index in 4" :key="index">
-        <div class="m-auto" :class="['light', getLightClass(index)]"></div>
-      </div>
-    </div>
+  <!-- Four lights in a row, each as wide as its cell: the caller sets the width -->
+  <div class="lights-container grid grid-cols-4 gap-[8%] p-[4%] bg-black">
+    <div v-for="index in 4" :key="index" :class="['light', getLightClass(index)]"></div>
   </div>
 </template>
 
@@ -43,8 +38,8 @@ watch(value, (newValue, oldValue) => {
 .light {
   border-radius: 50%;
   background-color: gray;
-  width: 13vw;
-  height: 13vw;
+  width: 100%;
+  aspect-ratio: 1;
 }
 
 .red-light {

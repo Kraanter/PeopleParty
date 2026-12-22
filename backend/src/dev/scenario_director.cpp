@@ -52,21 +52,14 @@ void ScenarioDirector::start() {
     }
 
     // In order, one after another: client ids rise in scenario order, and every Client*-keyed
-    // map (ClientIdLess) iterates the bots in that order. Each joins like a phone: the name the
-    // browser encodes into the join URL, and a lobby update for everyone.
+    // map (ClientIdLess) iterates the bots in that order. Each joins like a phone: the plain name a
+    // join stores after decoding its URL, and a lobby update for everyone.
     for (const std::string& name : scenario_.players) {
-        Client* bot = client_repository.CreateClient(browser_path_encode(name), game->party);
+        Client* bot = client_repository.CreateClient(name, game->party);
         bot->scripted = true;
         bots.push_back(bot);
     }
     std::cout << "scenario " << scenario_.name << " attached to party " << game->party->party_id << std::endl;
-}
-
-std::string ScenarioDirector::plain_name(const Client* client) const {
-    for (size_t i = 0; i < bots.size(); i++) {
-        if (bots[i] == client) return scenario_.players[i];
-    }
-    return client->name;
 }
 
 void ScenarioDirector::pin_settings() {
@@ -190,7 +183,7 @@ void ScenarioDirector::on_result(const std::vector<std::pair<Client*, int>>& pla
     playing = false;
 
     for (const auto& [client, placement] : placements) {
-        placements_.emplace_back(plain_name(client), placement);
+        placements_.emplace_back(client->name, placement);
     }
     for (int i = 0; i < (int)scenario_.inputs.size(); i++) {
         if (!sent[i]) problems_.push_back(describe(i) + " was never sent");

@@ -395,6 +395,8 @@ void ShellShuffle_MiniGame::send_round_result_to_host()
     result_offsets.reserve(players.size());
     for (const auto& [id, player] : players)
     {
+        // Only the players still in at this round's start: an earlier elimination isn't this round's
+        if (player.eliminated && player.eliminated_in_round < current_round) continue;
         auto name = builder.CreateString(player.client->name);
         result_offsets.push_back(CreateFBShellShuffleRoundPlayerResult(builder,
             name,

@@ -49,6 +49,7 @@ void RightOnTime_Minigame::process_round_input(const MiniGamePayloadType *payloa
 void RightOnTime_Minigame::on_round_end(int round) {
     for (auto& [id, player] : players) {
         // Not stopped: it costs the whole target
+        player.missed[round - 1] = !player.submitted;
         if (!player.submitted) player.diffs[round - 1] = target().target;
         player.total_diff = 0;
         for (int r = 0; r < round; r++) player.total_diff += std::abs(player.diffs[r]);
@@ -94,7 +95,8 @@ void RightOnTime_Minigame::send_results() {
         if (player == nullptr) continue;
         auto name = builder.CreateString(client->name);
         results.push_back(CreateFBRightOnTimeResultPair(builder, name, player->diffs[0], player->diffs[1], player->diffs[2],
-                                                        player->total_diff));
+                                                        player->total_diff, player->missed[0], player->missed[1],
+                                                        player->missed[2]));
     }
     auto results_vector = builder.CreateVector(results);
 

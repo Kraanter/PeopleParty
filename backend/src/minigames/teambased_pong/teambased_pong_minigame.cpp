@@ -38,7 +38,7 @@ void TeambasedPong_MiniGame::on_round_start(int round) {
     teamB_clients = next_teamB_clients;
 
     // Send round prep update to all clients
-    send_round_prep_update();
+    send_round_prep_update([](Client*) { return true; });
 }
 
 std::vector<Client*> TeambasedPong_MiniGame::active_clients() const {
@@ -118,9 +118,14 @@ void TeambasedPong_MiniGame::on_round_tick(int delta_time) {
 }
 
 void TeambasedPong_MiniGame::update_round_prep_phase(int delta_time) {
+    // The views show the whole seconds left (rounded up): send only when that number changes. The
+    // tick that ends the prep sends the play frames instead.
+    auto shown_second = [](int ms) { return (ms + 999) / 1000; };
+    const int shown_before = shown_second(remaining_round_time);
     remaining_round_time -= delta_time;
-
-    send_round_prep_update();
+    if (remaining_round_time > 0 && shown_second(remaining_round_time) != shown_before) {
+        send_round_prep_update([](Client*) { return true; });
+    }
 
     if (remaining_round_time <= 0) {
         // Transition to PLAYING: create map and start physics
@@ -226,6 +231,18 @@ void TeambasedPong_MiniGame::clients_changed(int client_id, bool joined) {
     drop(teamB_clients);
     drop(next_teamA_clients);
     drop(next_teamB_clients);
+
+    if (in_round_prep()) send_round_prep_update([](Client*) { return true; });
+}
+
+void TeambasedPong_MiniGame::client_resumed(Client* client) {
+    RoundMiniGame::client_resumed(client);
+    if (in_round_prep()) send_round_prep_update([client](Client* c) { return c == client; });
+}
+
+// current_phase is already ROUND_PREP during the introduction, so the stages are checked too
+bool TeambasedPong_MiniGame::in_round_prep() const {
+    return stage() == MiniGameStage::PLAYING && round_stage == RoundStage::PLAYING && current_phase == PongPhase::ROUND_PREP;
 }
 
 // More matches won = higher ranking (players with same matches get same placement)
@@ -443,7 +460,7 @@ void TeambasedPong_MiniGame::send_results() {
     send([](Client*) { return true; }, builder, payload);
 }
 
-void TeambasedPong_MiniGame::send_round_prep_update() {
+void TeambasedPong_MiniGame::send_round_prep_update(const std::function<bool(Client*)>& filter) {
     flatbuffers::FlatBufferBuilder builder;
 
     // Build team A players
@@ -470,6 +487,5 @@ void TeambasedPong_MiniGame::send_round_prep_update() {
         team_b_vector
     );
 
-    // Send to all clients
-    send([](Client*) { return true; }, builder, payload);
+    send(filter, builder, payload);
 }

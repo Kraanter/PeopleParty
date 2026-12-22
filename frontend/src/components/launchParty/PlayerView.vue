@@ -29,7 +29,7 @@ import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
-const props = defineProps<{
+defineProps<{
   width: number
   height: number
 }>()
@@ -141,76 +141,68 @@ defineExpose({
 } satisfies MinigameView)
 </script>
 <template>
-  <template v-if="viewState == ViewState.Introduction">
-    <div class="flex flex-col m-2 text-center gap-4 h-full justify-center items-center">
-      <div class="w-full flex justify-center px-8">
-        <div>
-          <TimeComponent :timeLeft="intro.time_left" />
-        </div>
-      </div>
-      <div>
-        <div class="w-full h-full mt-16">
-          <p class="text-4xl text-white">{{ intro.description }}</p>
-        </div>
-      </div>
+  <div
+    v-if="viewState == ViewState.Introduction"
+    class="flex flex-col p-2 text-center gap-4 h-full min-h-0 justify-center items-center"
+  >
+    <div class="shrink-0">
+      <TimeComponent :timeLeft="intro.time_left" />
     </div>
-  </template>
-  <template v-else-if="viewState == ViewState.MiniGame">
-    <div class="mt-32">
-      <div class="flex flex-col m-2 text-center gap-4 h-full justify-center items-center">
-        <div class="m-auto w-full">
-          <p class="text-3xl text-center text-white mt-4">
-            Press the button when all the lights hit green!
-          </p>
-        </div>
-        <div v-if="lightsData.lights != -1" class="mt-4">
-          <LightsComponent :value="lightsData.lights" />
-        </div>
-        <div class="m-auto mt-3">
-          <PartyButton
-            @mousedown="sendPlayerAction(true)"
-            :disabled="playerFeedback.reaction_time != -10000"
-          >
-            <p class="text-4xl m-6">Launch!</p>
-          </PartyButton>
-        </div>
-        <div v-if="playerFeedback.reaction_time != -10000" class="mt-4">
-          <p class="text-3xl text-center text-white mt-2">
-            <span v-if="playerFeedback.reaction_time < 0">Too early!</span>
-            <span v-else
-              >reaction time: <span class="font-bold">{{ playerFeedback.reaction_time }}</span
-              >ms</span
-            >
-          </p>
-        </div>
-      </div>
+    <p class="text-4xl text-white">{{ intro.description }}</p>
+  </div>
+  <!-- The lights on top, Launch! at the bottom in reach of a thumb -->
+  <div
+    v-else-if="viewState == ViewState.MiniGame"
+    class="h-full min-h-0 flex flex-col items-center gap-4 p-2 text-center"
+  >
+    <p class="shrink-0 text-3xl text-white">Press the button when all the lights hit green!</p>
+    <LightsComponent
+      v-if="lightsData.lights != -1"
+      class="shrink-0 w-full"
+      :value="lightsData.lights"
+    />
+    <p v-if="playerFeedback.reaction_time != -10000" class="shrink-0 text-3xl text-white">
+      <span v-if="playerFeedback.reaction_time < 0">Too early!</span>
+      <span v-else
+        >reaction time: <span class="font-bold">{{ playerFeedback.reaction_time }}</span
+        >ms</span
+      >
+    </p>
+    <div class="mt-auto shrink-0 w-full h-24">
+      <PartyButton
+        @press="sendPlayerAction(true)"
+        :disabled="playerFeedback.reaction_time != -10000"
+      >
+        <p class="text-4xl">Launch!</p>
+      </PartyButton>
     </div>
-  </template>
-  <template v-else-if="viewState == ViewState.Results">
-    <div class="h-full w-full flex flex-col mr-auto items-center text-center mt-40">
-      <!-- The final result: only the sum of both rounds -->
-      <template v-if="resultIsFinal">
-        <p class="text-3xl text-center text-white">Total</p>
-        <p class="text-4xl text-center text-white mt-4">
-          <span class="font-bold">{{ personalResult.reaction_time }}</span
-          >ms
-        </p>
-      </template>
-      <template v-else>
-        <p class="text-3xl text-center text-white">Round {{ resultRound }}</p>
-        <p class="text-4xl text-center text-white mt-4">
-          <span v-if="launchPartyTimeKind(personalResult.reaction_time) == 'too_early'"
-            >Too early</span
-          >
-          <span v-else-if="launchPartyTimeKind(personalResult.reaction_time) == 'too_late'"
-            >Too late</span
-          >
-          <span v-else
-            >reaction time: <span class="font-bold">{{ personalResult.reaction_time }}</span
-            >ms</span
-          >
-        </p>
-      </template>
-    </div>
-  </template>
+  </div>
+  <div
+    v-else-if="viewState == ViewState.Results"
+    class="h-full min-h-0 w-full flex flex-col gap-4 items-center justify-center p-2 text-center"
+  >
+    <!-- The final result: only the sum of both rounds -->
+    <template v-if="resultIsFinal">
+      <p class="text-3xl text-white">Total</p>
+      <p class="text-4xl text-white">
+        <span class="font-bold">{{ personalResult.reaction_time }}</span
+        >ms
+      </p>
+    </template>
+    <template v-else>
+      <p class="text-3xl text-white">Round {{ resultRound }}</p>
+      <p class="text-4xl text-white">
+        <span v-if="launchPartyTimeKind(personalResult.reaction_time) == 'too_early'"
+          >Too early</span
+        >
+        <span v-else-if="launchPartyTimeKind(personalResult.reaction_time) == 'too_late'"
+          >Too late</span
+        >
+        <span v-else
+          >reaction time: <span class="font-bold">{{ personalResult.reaction_time }}</span
+          >ms</span
+        >
+      </p>
+    </template>
+  </div>
 </template>

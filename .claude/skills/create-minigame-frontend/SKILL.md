@@ -43,21 +43,22 @@ The party is **16 players** (12 for a game whose maximum is 12). Names are up to
 the crowd roster covers the worst cases: 16 `W`s, 16 emoji, accents, CJK, right-to-left text.
 
 **The host view:**
-- **It fits its box at every host size (H1, H2).** The view lives in `GameManager.vue`'s box (`h-[97dvh]`
-  under the header, `overflow-hidden`). Content taller than that box is cut off without a scroll.
-  That's the most common failure today, so lay out the view to the box's `height` prop, or let it
-  shrink (flex/grid with `min-h-0`), and never assume 1080 px.
-- **A list of players must fit 16 at `old-laptop`, or show the first N plus a "+M more" element**
-  that carries `data-overflow-count="M"` (§3, H3). Nobody scrolls a TV: a host list in a scroll
-  container is a warning (S6).
-  - Auto-scroll is the owner's preferred pattern for long host lists, but it's a shared component
-    the F phases build (`data-auto-scroll`). Don't hand-roll one.
-- **Text scales with the screen.**
+- **It fits its box at every host size (H1, H2).** The view lives in `GameManager.vue`'s box (`flex-1
+  min-h-0` under the header, `overflow-hidden`). Content taller than that box is cut off without a
+  scroll, so build the view as a flex column that shrinks (`h-full`, `min-h-0`, `flex-1` for the part
+  that takes the rest), and never add fixed offsets (`mt-16`, `m-4` on an `h-full` box).
+- **Design it once at 1080p, in rem.** Host pages scale rem with the screen (`host-scale` in
+  `main.css`: 16 px at 1920×1080, 32 px at 4K, about 9.4 px at 1366×635), and every host is at
+  least 120 × 67.5 rem. So a view that fits 1920×1080 in Tailwind's (rem) sizes fits every host.
+  Never size host DOM in px or `vw`; a Pixi canvas letterboxes on its own.
   - Body text is at least 16 px at `tv-1080` (S3), and names and results are at least 24 px there
     (the rubric).
-  - The main heading must not have the same px size at `tv-720` and at `tv-4k` (S4).
   - The content covers at least 30 % of a `tv-4k` screen (S7).
-  - Size from the `width`/`height` props or `clamp()` with `vw` or `vmin`, not fixed px or rem alone.
+- **A list of players goes in `AutoScrollList`** (`components/shared/`, spec §3): bounded with
+  `flex-1 min-h-0`, it holds about 1 s, scrolls to the bottom within about 3 s and holds again when
+  it doesn't fit, and past its readable speed cap it shows "+X more" (`data-overflow-count`). Rows
+  stay large. Nobody scrolls a TV, so never a plain scroll container for a host list (S6); a count
+  of players not shown at all goes in `MoreCount`.
 
 **The player view:**
 - **Every screen fits the visible viewport down to 320×530 (H1, H2).** A list may scroll
@@ -76,8 +77,9 @@ the crowd roster covers the worst cases: 16 `W`s, 16 emoji, accents, CJK, right-
   own box, with `min-w-0` on its flex or grid parent.
   - `overflow-hidden` without the ellipsis cuts silently (H2);
   - `overflow-ellipsis` alone does nothing.
-- **Decode every name** with `decodeURI(x.name() || '')`. Compare "is this row me?" on the decoded
-  name.
+- **Names arrive plain** (`x.name() || ''`, exactly as typed; never `decodeURI` one). Compare "is
+  this row me?" with `websocketStore.clientName` as a plain string. Render each name with
+  `components/shared/PlayerName.vue` (`truncate min-w-0`, `dir="auto"`, a `title`).
 
 **The screens that must account for every player (§3, H3):** the round results, the final results, a
 "submitted" list, team rosters.
@@ -85,16 +87,22 @@ the crowd roster covers the worst cases: 16 `W`s, 16 emoji, accents, CJK, right-
   `data-overflow-count` element.
 - **A canvas that draws names** on such a screen exposes them on its container:
   `data-rendered-names` (a JSON list of the names drawn) and `data-hidden-count` (how many aren't
-  drawn). Without that hook, H3 fails with "no hook".
+  drawn, with a "+M more" drawn for them). Write both with `useRenderedNames(containerRef)`
+  (`@/composables/useRenderedNames`): a static canvas reports once after drawing, an animated one from
+  its render callback. Without that hook, H3 fails with "no hook". Cut a long name with `fitText`
+  (`@/composables/pixi`); the hook still lists the full name.
+- **An animated canvas that brings names on screen over time** (business_bailout's result graph
+  pans, then zooms out) also marks its container `data-auto-scroll`: H3 then samples its
+  `data-rendered-names` until the screen changes, as it does a DOM auto-scroll list (H3(b)).
 
-**Not a view's job (F-global):**
+**Not a view's job (the app shell, `PlayerFrame.vue` and `main.css`):**
 - the rotate overlay for landscape phones (H6);
 - the 480 px phone column (H7);
 - the safe-area padding for the gesture bar and the iPhone status bar (H8);
-- App.vue's `h-screen` (H9).
+- the page's height from `dvh` (H9).
 
-Every game fails these today. A view doesn't work around them with its own column or safe-area
-padding: the app shell gets them once, in the F phases.
+A view doesn't work around them with its own column, safe-area padding or viewport height: it
+fills its GameManager box (`h-full`).
 
 No `console.error` and no uncaught exception, ever (H5).
 
@@ -127,9 +135,10 @@ references for specific techniques.
 - `frontend/src/components/highwayHustle/` — sprites set via `loadTexture` (pooled cars and
   obstacles through `createEntityLayer`), `worldSize` letterboxing, joystick input, and a
   results screen whose slot positions are a precomputed constant rather than a side effect of a
-  render
+  render, its names cut with `fitText` and reported through `useRenderedNames`
 - `frontend/src/components/memoryMixer/` — Grid-based layout (non-PixiJS), GridView subcomponent,
-  card flipping, `NCard`/`NScrollbar` from Naive UI, `sendPlayerAction` inline pattern
+  card flipping, host lists of small `NCard` rows in `AutoScrollList` (with a `MoreCount`), an
+  `NScrollbar` player list, `sendPlayerAction` inline pattern
 - `frontend/src/components/crazyCounting/` — pooled sprite entities with `loadTexture`,
   `worldSize` letterboxing, Models + Processor split
 
@@ -140,8 +149,9 @@ references for specific techniques.
   must exist at mount and can't sit behind a hidden `v-if` branch, and `startAnimating` with
   `dt`-based smoothing (`1 - Math.pow(1 - factor, dt / NETWORK_TICK_MS)`)
 - `frontend/src/components/businessBailout/` — self-measuring canvas (neither `size` nor
-  `worldSize`), parser pattern, multiple subcomponents, and a time-based replay pan in
-  `components/ResultGraph.vue` driven by `startAnimating`
+  `worldSize`), parser pattern, multiple subcomponents, and a time-based replay pan and zoom-out in
+  `components/ResultGraph.vue` driven by `startAnimating`, whose `data-auto-scroll` canvas reports
+  the labels it shows through `useRenderedNames` (spec H3(b))
 - `frontend/src/components/rpsBracket/` — self-measuring canvas for bracket visualization
 - `frontend/src/components/unscrambled/` — text-based, Models + Processor pattern (unaffected by
   the PixiJS changes)
@@ -233,7 +243,7 @@ export interface {GameName}Result {
 Rules:
 - Use `interface` for object shapes, not `type`
 - `number` for all numeric fields (FlatBuffer bigints wrapped with `Number()`)
-- `string` for all text fields (FlatBuffer strings decoded with `decodeURI()`)
+- `string` for all text fields (FlatBuffer strings read as `x.name() || ''`)
 - Enum values: define a TypeScript `enum` mirroring the FlatBuffer enum
 
 ### Step 5 — Implement Processor (if needed)
@@ -264,9 +274,8 @@ Rules:
   from the constructor and throws if the payload is absent (it doesn't check the discriminator, so
   only call it inside the matching `data.gamestatetype()` case)
 - `Number()` wrap ALL FlatBuffer `bigint` fields (timestamps, large counters)
-- `decodeURI()` on ALL FlatBuffer string fields (player names are URI-encoded on backend), with
-  the fallback **inside** the call: `decodeURI(item.name() || '')`. `decodeURI(item.name()) || ''`
-  renders the string `"null"` (`decodeURI(null) === 'null'`) and fails `strict` type-checking
+- FlatBuffer string fields return `string | null`: read them as `item.name() || ''`. Names arrive
+  plain (the backend decodes the join URL once), so never `decodeURI` one: a `%` would throw
 - Iterate vectors with `for (let i = 0; i < payload.xxxLength(); i++)` pattern
 - Null-check vector elements: `const item = payload.xxx(i); if (!item) continue` — element
   accessors return `T | null`, and the project compiles with `strict: true`
@@ -524,8 +533,12 @@ For games using HTML/Tailwind (no canvas):
 - Use `clamp()` via inline `style` when Tailwind can't express dynamic font sizing
 - For grid layouts: use CSS grid with `auto-fit` / `auto-fill` and `minmax()`
 - **Naive UI is available and expected** for structured UI — use `NCard` for card styling,
-  `NScrollbar` for scrollable lists (see `memoryMixer`, `crazyCounting`, `unscrambled`,
-  `rightOnTime` for real examples). Prefer it over hand-rolled equivalents
+  `NScrollbar` for a player page's scrollable list (a host list of players is an `AutoScrollList`;
+  see `memoryMixer`, `crazyCounting`, `rightOnTime` for real examples). Prefer it over hand-rolled
+  equivalents. Its sizes are rem (`App.vue`'s theme), so a card scales with the host. Naive sets a
+  card content's font-size itself: put the text size on a child, or as `!text-2xl` in
+  `content-class` (a plain `text-2xl` there loses). A host list's rows are `size="small"` cards with
+  `gap-2`, so 16 players fit one auto-scroll pass at 1080p
 
 #### `<style>` blocks
 
@@ -725,7 +738,7 @@ const sendPlayerInput = (/* action params */) => {
   prominent results
 - **Joystick**: center with flex, give ample margin (`m-12` or `style="margin: 50px"`)
 - **Results**: show personal result prominently (large placement number), with scrollable list
-  via `NScrollbar`; names in the list `truncate`d
+  via `NScrollbar`; names in the list through `PlayerName`
 - **Introduction**: use `TimeComponent` and description text, centered with
   `flex flex-col justify-center items-center`
 
@@ -817,7 +830,7 @@ verify:
    general layout/color
 6. **No semicolons**, single quotes, 2-space indentation
 7. **All FlatBuffer bigint fields** wrapped with `Number()`
-8. **All FlatBuffer string fields** decoded with `decodeURI(x.name() || '')`, and every payload
+8. **All FlatBuffer string fields** read as `x.name() || ''` (never `decodeURI`), and every payload
    read through `readPayload(data, SomePayload)`
 9. **Game name string** in message builders matches backend `get_camel_case_name()` — run
    `npm run check:minigames` at the repo root (also runs in CI)
@@ -852,9 +865,11 @@ part:
    scenarios for the host and three crowd players, at every device size.
    - **Every hard failure of the game's own views is fixed in the views.** A new game's own screens
      never get ledger entries.
-   - Only the shared causes listed in that skill do, with the note the other games carry.
+   - Only a shared cause can (that skill's "A shared cause"); none is left since the F phases
+     (2026-12-21), so a newly finished game normally has no entries.
 3. **The rubric:** review every contact sheet of the game with the spec's rubric (§6), and report
-   what you find to the owner.
+   what you find to the owner. Fix what you can in the game's views; what needs the owner's call
+   goes in `docs/ui-suggestions.md`.
 
 ## Quick Reference — Code Style
 
@@ -891,9 +906,8 @@ part:
   never multiply coordinates by a hand-rolled scale factor
 - **Not wrapping FlatBuffer bigints with `Number()`** — causes TypeScript type errors or NaN
   rendering
-- **Not decoding FlatBuffer strings with `decodeURI()`** — player names with special characters
-  display as encoded. Put the fallback inside: `decodeURI(x.name() || '')` —
-  `decodeURI(x.name()) || ''` renders `"null"`
+- **`decodeURI` on a name** — names arrive plain, so it would mangle one with `%XX` in it or throw
+  on a lone `%` (the policy rejects `%`, but don't rely on it). Read `x.name() || ''`
 - **Annotating a raw `data.gamestatepayload(new X())` call** — the accessor returns `any`, so
   the annotation checks nothing; use `readPayload(data, X)`
 - **Using unscoped `<style>` blocks for general styling** — only Tailwind utility classes for

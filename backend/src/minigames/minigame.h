@@ -51,7 +51,7 @@ inline const char* stage_name(MiniGameStage stage)
 //   ENDING        end_game(linger) waits `linger` ms with no ticks and no input
 //   RESULT        send_results() once, then finished() after result_duration
 // A game declares its tick in its constructor (`: MiniGame(game, 33)`) and implements the hooks.
-// See docs/backend-infrastructure-plan.md, Recommendation C.
+// See docs/archive/backend-infrastructure-plan.md, Recommendation C.
 class MiniGame : public GameState {
 public:
     explicit MiniGame(Game* game, int tick_interval = DEFAULT_TICK_INTERVAL);
@@ -64,7 +64,7 @@ public:
     void client_resumed(Client* client) override;
 
     // Placements, first is client, second is placement. Called once by Game when the result
-    // screen ends (RPSBracket's pops its bracket).
+    // screen ends.
     virtual std::vector<std::pair<Client*, int>> getMinigameResult() = 0;
     MiniGameStage stage() const { return stage_; }
     // The round being played, 1-based, from the tick its first sub-phase begins (where

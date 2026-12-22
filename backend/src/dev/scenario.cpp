@@ -1,24 +1,5 @@
 #include "scenario.h"
 
-std::string browser_path_encode(std::string_view name) {
-    // The WHATWG URL parser's path percent-encode set: C0 controls, space, " # < > ? ` { }, and
-    // every code point above ASCII (as its UTF-8 bytes)
-    static const char* HEX = "0123456789ABCDEF";
-    std::string encoded;
-    for (unsigned char c : name) {
-        bool encode = c <= 0x20 || c >= 0x7F || c == '"' || c == '#' || c == '<' || c == '>' || c == '?' ||
-                      c == '`' || c == '{' || c == '}';
-        if (encode) {
-            encoded += '%';
-            encoded += HEX[c >> 4];
-            encoded += HEX[c & 0x0F];
-        } else {
-            encoded += static_cast<char>(c);
-        }
-    }
-    return encoded;
-}
-
 const std::vector<std::string>& crowd_roster() {
     static const std::vector<std::string> roster = {
         "WWWWWWWWWWWWWWWW",                                                  // the widest Latin letter, 16×

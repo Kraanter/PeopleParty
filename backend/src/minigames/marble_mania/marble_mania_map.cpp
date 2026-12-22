@@ -7,6 +7,10 @@ static b2Vec2 toB2(const Vector2D& v){ return b2Vec2(v.x, v.y); }
 static Vector2D toV2(const b2Vec2& v){ return Vector2D{v.x, v.y}; }
 
 static constexpr float WALL_RESTITUTION = 0.3f;
+static constexpr float MARBLE_RADIUS = 15.0f;
+// The band a marble's centre stays in before the drop, below the world's top edge
+static constexpr float DROP_ZONE_TOP = 20.0f;
+static constexpr float DROP_ZONE_BOTTOM = 120.0f;
 // World units per second at full joystick deflection during placement
 static constexpr float PLACEMENT_SPEED = 250.0f;
 
@@ -84,81 +88,49 @@ void MarbleManiaMap::CreatePlayers(const std::vector<Client*>& clients) {
     ready_.clear();
     input_.clear();
 
-    int idx = 0;
-    const float cols = 6.0f;
-    const float spacing = (worldMax_.x - worldMin_.x) / cols;
-
+    std::vector<Client*> players;
     for (Client* c : clients) {
-        if (!c || c->isHost) continue;
-
-        float x = worldMin_.x + spacing * (float)((idx % (int)cols) + 0.5f);
-        float y = worldMin_.y + 40.0f;
-
-        std::stringstream ss; ss << "marble_" << (idx + 1);
-        Vector2D physicsPos = ToPhysicsCoords(Vector2D{x, y});
-        marbles_[c] = std::make_unique<MarbleManiaMarble>(world_, ss.str(), physicsPos, ToPhysicsScale(15.0f));
-        ready_[c] = false;
-        input_[c] = Vector2D{0.0f, 0.0f};
-        ++idx;
+        if (c && !c->isHost) players.push_back(c);
     }
-}
+    const int count = static_cast<int>(players.size());
+    if (count == 0) return;
 
-void MarbleManiaMap::CreatePlayers(const std::map<int, Client*>& clients) {
-    marbles_.clear();
-    ready_.clear();
-    input_.clear();
+    // A grid in the drop zone, so no two marbles start on top of each other: up to 26 marbles
+    // fit in a row and 4 rows in the zone's height. The rows are filled evenly and each is centred.
+    // Past 104 marbles they overlap, which separateMarbles_() resolves at the drop.
+    const float width = worldMax_.x - worldMin_.x;
+    const float centreX = (worldMin_.x + worldMax_.x) / 2.0f;
+    // At spacing width / n, centred, n marbles neither touch nor pass the walls while n <= width / 2r
+    const int perRowMax = static_cast<int>(width / (2.0f * MARBLE_RADIUS)); // 26
+    const int rows = std::clamp((count + perRowMax - 1) / perRowMax, 1, 4);
 
     int idx = 0;
-    const float cols = 6.0f;
-    const float spacing = (worldMax_.x - worldMin_.x) / cols;
+    for (int row = 0; row < rows; ++row) {
+        const int inRow = count / rows + (row < count % rows ? 1 : 0);
+        // Today's six columns for a small party, tighter as the row fills
+        const float spacing = std::min(width / 6.0f, width / static_cast<float>(inRow));
+        // One row where a lone row always was; more rows spread over the drop zone's band
+        const float y = rows == 1 ? worldMin_.y + 40.0f
+                                  : worldMin_.y + DROP_ZONE_TOP + (DROP_ZONE_BOTTOM - DROP_ZONE_TOP) * static_cast<float>(row) / static_cast<float>(rows - 1);
+        for (int i = 0; i < inRow; ++i, ++idx) {
+            Client* c = players[idx];
+            const float x = centreX + (static_cast<float>(i) - static_cast<float>(inRow - 1) / 2.0f) * spacing;
 
-    for (const auto& kv : clients) {
-        Client* c = kv.second;
-        if (!c || c->isHost) continue;
-
-        float x = worldMin_.x + spacing * (float)((idx % (int)cols) + 0.5f);
-        float y = worldMin_.y + 40.0f;
-
-        std::stringstream ss; ss << "marble_" << (idx + 1);
-        Vector2D physicsPos = ToPhysicsCoords(Vector2D{x, y});
-        marbles_[c] = std::make_unique<MarbleManiaMarble>(world_, ss.str(), physicsPos, ToPhysicsScale(15.0f));
-        ready_[c] = false;
-        input_[c] = Vector2D{0.0f, 0.0f};
-        ++idx;
-    }
-}
-
-void MarbleManiaMap::CreatePlayers(const std::map<int, std::unique_ptr<Client>>& clients) {
-    marbles_.clear();
-    ready_.clear();
-    input_.clear();
-
-    int idx = 0;
-    const float cols = 6.0f;
-    const float spacing = (worldMax_.x - worldMin_.x) / cols;
-
-    for (const auto& kv : clients) {
-        Client* c = kv.second.get();
-        if (!c || c->isHost) continue;
-
-        float x = worldMin_.x + spacing * (float)((idx % (int)cols) + 0.5f);
-        float y = worldMin_.y + 40.0f;
-
-        std::stringstream ss; ss << "marble_" << (idx + 1);
-        Vector2D physicsPos = ToPhysicsCoords(Vector2D{x, y});
-        marbles_[c] = std::make_unique<MarbleManiaMarble>(world_, ss.str(), physicsPos, ToPhysicsScale(15.0f));
-        ready_[c] = false;
-        input_[c] = Vector2D{0.0f, 0.0f};
-        ++idx;
+            std::stringstream ss; ss << "marble_" << (idx + 1);
+            Vector2D physicsPos = ToPhysicsCoords(Vector2D{x, y});
+            marbles_[c] = std::make_unique<MarbleManiaMarble>(world_, ss.str(), physicsPos, ToPhysicsScale(MARBLE_RADIUS));
+            ready_[c] = false;
+            input_[c] = Vector2D{0.0f, 0.0f};
+        }
     }
 }
 
 Vector2D MarbleManiaMap::clampToDropZone_(const Vector2D& p) const {
     // Horizontal band near the top; adjust to taste
-    float minY = worldMin_.y + 20.0f;
-    float maxY = worldMin_.y + 120.0f;
+    float minY = worldMin_.y + DROP_ZONE_TOP;
+    float maxY = worldMin_.y + DROP_ZONE_BOTTOM;
     Vector2D out = p;
-    out.x = std::max(worldMin_.x + 15.0f, std::min(worldMax_.x - 15.0f, out.x));
+    out.x = std::max(worldMin_.x + MARBLE_RADIUS, std::min(worldMax_.x - MARBLE_RADIUS, out.x));
     out.y = std::max(minY, std::min(maxY, out.y));
     return out;
 }
@@ -231,9 +203,12 @@ void MarbleManiaMap::separateMarbles_() {
                 float distance = std::sqrt(dx * dx + dy * dy);
                 if (distance >= minDistance - tolerance) continue;
 
-                // Coinciding centres have no direction to push along, so split them horizontally
-                float nx = 1.0f;
-                float ny = 0.0f;
+                // Coinciding centres have no direction to push along: split them along an angle that
+                // differs per marble (the golden angle), so a stack spreads in every direction, not
+                // only sideways along one row
+                const float angle = 2.39996323f * static_cast<float>(j);
+                float nx = std::cos(angle);
+                float ny = std::sin(angle);
                 if (distance > 0.001f) {
                     nx = dx / distance;
                     ny = dy / distance;

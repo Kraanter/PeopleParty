@@ -18,7 +18,7 @@ inline constexpr int DEFAULT_TICK_INTERVAL = 100 MILLISECONDS;
 
 // One screen of the party: PartyPrep, a MiniGame or the Leaderboard. Game owns the current state,
 // calls start() when it becomes current, ticks it at its fixed tick_interval and deletes it after
-// it finished(). See docs/backend-infrastructure-plan.md, Phase 2a.
+// it finished(). See docs/archive/backend-infrastructure-plan.md, Phase 2a.
 class GameState {
 public:
     // tick_interval is fixed for the state's whole life: > 0 ticks every that many ms, 0 = never

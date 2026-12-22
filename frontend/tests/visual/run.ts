@@ -2,7 +2,7 @@
 // Playwright suite, judges its check results against the known-issues ledger, then builds the
 // contact sheets, the gallery and the report. A wrapper because Playwright's CLI rejects options of
 // its own, the fixtures must exist before Playwright lists the tests, and NEW and FIXED results are
-// only known once every test has run. See docs/test-infrastructure-plan.md (T2, T3).
+// only known once every test has run. See docs/archive/test-infrastructure-plan.md (T2, T3).
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'

@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, defineProps, computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import TimeComponent from '../TimeComponent.vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import {
@@ -16,12 +16,13 @@ import { buildMessage, buildMiniGamePayload } from '@/util/flatbufferMessageBuil
 import { useWebSocketStore } from '@/stores/confettiStore'
 import { parseRightOnTimePayload, parseRightOnTimeResults } from './RightOnTimeProcessor'
 import { NScrollbar, NCard } from 'naive-ui'
+import PlayerName from '@/components/shared/PlayerName.vue'
 import type { MinigameView } from '@/components/MinigameView'
 import { readPayload } from '@/util/readPayload'
 
 const websocketStore = useWebSocketStore()
 
-const props = defineProps<{
+defineProps<{
   width: number
   height: number
 }>()
@@ -77,6 +78,8 @@ const update = (data: MiniGamePayloadType) => {
       const incoming = parseRightOnTimePayload(data)
       if (incoming.round !== payloadData.value.round) {
         hasSubmittedLocally.value = false
+        // A new round: this round's time is unknown until the player presses (or misses it)
+        roundResultTime.value = 0
       }
       payloadData.value = incoming
 
@@ -94,6 +97,8 @@ const update = (data: MiniGamePayloadType) => {
       viewState.value = ViewState.Results
 
       resultsData.value = parseRightOnTimeResults(data)
+      // The own row in view: a big party's list is longer than a phone
+      nextTick(() => document.getElementById('ownResult')?.scrollIntoView({ block: 'nearest' }))
       break
     }
     case GameStateType.MiniGameIntroduction: {
@@ -151,101 +156,80 @@ defineExpose({
 } satisfies MinigameView)
 </script>
 <template>
-  <template v-if="viewState == ViewState.Introduction">
-    <div class="flex flex-col m-2 text-center gap-4 h-full justify-center items-center">
-      <div class="w-full flex justify-center px-8">
-        <div>
-          <TimeComponent :timeLeft="intro.time_left" />
-        </div>
-      </div>
-      <div>
-        <div class="w-full h-full mt-16">
-          <p class="text-4xl text-white">{{ intro.description }}</p>
-        </div>
+  <div
+    v-if="viewState == ViewState.Introduction"
+    class="flex flex-col p-2 text-center gap-4 h-full min-h-0 justify-center items-center"
+  >
+    <div class="shrink-0">
+      <TimeComponent :timeLeft="intro.time_left" />
+    </div>
+    <p class="text-4xl text-white">{{ intro.description }}</p>
+  </div>
+  <div
+    v-else-if="viewState == ViewState.MiniGame"
+    class="h-full min-h-0 flex flex-col items-center gap-4 p-2"
+  >
+    <p class="shrink-0 text-3xl whitespace-nowrap">
+      Round <span class="text-primary text-5xl">{{ payloadData.round }}</span>
+    </p>
+    <!-- The button: as big as its area allows, and round on every screen -->
+    <div class="flex-1 min-h-0 w-full flex items-center justify-center [container-type:size]">
+      <div class="eject-button-hit-area" @click="onTap">
+        <button :disabled="submitted" class="eject-button" tabindex="-1">
+          <span v-if="submitted">Locked</span>
+          <span v-else>Submit</span>
+        </button>
       </div>
     </div>
-  </template>
-  <template v-else-if="viewState == ViewState.MiniGame">
-    <div class="flex h-full w-full justify-center items-center">
-      <div class="mb-16 w-full">
-        <div class="flex flex-col justify-center mt-8">
-          <span class="text-4xl flex justify-center mb-2">Current round: </span>
-          <span class="text-primary text-7xl flex justify-center">{{ payloadData.round }}</span>
-        </div>
-        <div class="grid grid-rows-1 grid-cols-1">
-          <div
-            class="flex justify-center mt-8 mb-16 relative overflow-visible tems-center h-full w-full"
+    <div class="shrink-0 w-full grid grid-cols-2 items-start text-center">
+      <div :class="{ 'col-span-2': !submitted }">
+        <p class="text-4xl">Target:</p>
+        <p class="text-primary text-7xl">{{ payloadData.target / 1000 }}s</p>
+      </div>
+      <div v-if="submitted">
+        <p class="text-4xl">Got:</p>
+        <p v-if="roundResultTime == 0" class="text-primary text-3xl">
+          Not pressed<br />(+{{ payloadData.target / 1000 }}s diff)
+        </p>
+        <p v-else class="text-primary text-7xl">{{ roundResultTime / 1000 }}s</p>
+      </div>
+    </div>
+  </div>
+  <div v-else-if="viewState == ViewState.Results" class="flex flex-col gap-4 w-full h-full min-h-0">
+    <p class="shrink-0 text-4xl w-full text-center text-white mt-4">Minigame results:</p>
+    <n-card class="shrink-0 w-[90%] mx-auto">
+      <div class="w-full flex justify-between text-2xl">
+        <span>Name</span>
+        <span>Total</span>
+      </div>
+    </n-card>
+    <n-scrollbar class="flex-1 min-h-0">
+      <div class="flex flex-col gap-4 py-2">
+        <div
+          class="mx-auto w-[90%]"
+          v-for="player in resultsData.results"
+          :key="player.name"
+          :id="player.name === websocketStore.clientName ? 'ownResult' : undefined"
+        >
+          <n-card
+            :style="
+              player.name === websocketStore.clientName
+                ? 'background-color: var(--color-primary-dark); color: white'
+                : ''
+            "
           >
-            <div class="eject-button-hit-area" @click="onTap">
-              <button :disabled="submitted" class="eject-button" tabindex="-1">
-                <span v-if="submitted">Locked</span>
-                <span v-else>Submit</span>
-              </button>
+            <div class="w-full flex items-center gap-2 text-2xl min-w-0">
+              <span class="shrink-0 whitespace-nowrap">{{ player.rank }}.</span>
+              <PlayerName :name="player.name" class="flex-1 font-bold" />
+              <span class="shrink-0 whitespace-nowrap font-bold"
+                >{{ (player.total_diff / 1000).toFixed(1) }}s</span
+              >
             </div>
-          </div>
-        </div>
-        <div class="grid grid-rows-2 grid-cols-2 justify-center mt-24">
-          <span class="text-4xl flex justify-center mb-2" :class="{ 'col-span-2': !submitted }"
-            >Target:
-          </span>
-          <span class="text-4xl flex justify-center mb-2" v-if="submitted">Got: </span>
-          <span
-            class="text-primary text-7xl flex justify-center"
-            :class="{ 'col-span-2': !submitted }"
-            >{{ payloadData.target / 1000 }}s</span
-          >
-          <span
-            class="text-primary text-7xl flex justify-center"
-            style="margin-top: -8px"
-            v-if="submitted"
-          >
-            <span
-              class="text-3xl flex flex-col justify-center items-center"
-              v-if="roundResultTime == 0"
-              ><span>Not</span><span>pressed</span>(+{{ payloadData.target / 1000 }}s diff)</span
-            >
-            <span v-else>{{ roundResultTime / 1000 }}s</span>
-          </span>
+          </n-card>
         </div>
       </div>
-    </div>
-  </template>
-  <template v-else-if="viewState == ViewState.Results">
-    <div class="flex flex-col gap-4 w-full h-full">
-      <p class="text-4xl w-full text-center text-white mt-4">Minigame results:</p>
-      <n-scrollbar class="-mb-4">
-        <div class="grid gap-4">
-          <div class="mx-auto mb-2 w-4/5">
-            <n-card>
-              <div class="w-full inline-flex justify-between text-2xl px-1">
-                <p class="inline-flex ml-6">Name</p>
-                <p>Average</p>
-              </div>
-            </n-card>
-          </div>
-          <div class="mx-auto mb-2 w-4/5" v-for="(player, i) in resultsData.results" :key="i">
-            <n-card
-              :style="
-                player.name === websocketStore.clientName
-                  ? 'background-color: var(--color-primary-dark); color: white'
-                  : ''
-              "
-            >
-              <div class="w-full inline-flex justify-between text-2xl px-1">
-                <p class="inline-flex">
-                  <span class="w-12">{{ i + 1 }}.</span
-                  ><span class="font-bold col-span-5">{{ player.name }}</span>
-                </p>
-                <p>
-                  <span class="font-bold">{{ (player.average_diff_time / 1000).toFixed(1) }}s</span>
-                </p>
-              </div>
-            </n-card>
-          </div>
-        </div>
-      </n-scrollbar>
-    </div>
-  </template>
+    </n-scrollbar>
+  </div>
 </template>
 
 <style scoped>
@@ -253,19 +237,19 @@ defineExpose({
   display: inline-flex;
 }
 
+/* The press: the button sinks onto its shadow. Sized from its area (a size container), so it stays
+   round and on screen from a 320 px phone to an iPad */
 .eject-button {
   background-color: red;
   color: white;
   border-radius: 50%;
+  width: min(90cqw, 90cqh);
   aspect-ratio: 1/1;
-  --size: min(70vmin, 70vmax);
-  max-width: var(--size);
-  max-height: var(--size);
   line-height: 1;
   display: flex;
   justify-content: center;
   align-items: center;
-  font-size: 8cap;
+  font-size: 14cqmin;
   box-shadow: 0rem 0.4em 0em 0.04em darkred;
   transition:
     box-shadow 0.3s,

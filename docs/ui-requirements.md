@@ -1,18 +1,20 @@
 # People Party — UI requirements
 
-*Created: 2026-12-14, phase T0 of `docs/test-infrastructure-plan.md`.*
+*Created: 2026-12-14, phase T0 of `docs/archive/test-infrastructure-plan.md`.*
 
 **Status: reviewed by the owner on 2026-12-14.** The review answers are applied (see the decisions in
-`docs/test-infrastructure-plan.md`). §7 was added on 2026-12-15 in T1, with budgets the owner set
+`docs/archive/test-infrastructure-plan.md`). §7 was added on 2026-12-15 in T1, with budgets the owner set
 from the first measurements. Three §3 rules were added on 2026-12-18 in T3, approved by the owner:
 the wider `/round-result` split, the `/before-input` checkpoint, and H3 in round 1 for elimination
-games.
+games. On 2026-12-21 the owner approved three changes: §5's H2 row now says what its check does,
+H3(c) counts a scroll container only when it is the box hiding the name (whole on screen, and able
+to scroll), and §7's teambased_pong exception is gone (its prep traffic was fixed).
 
 This is the spec the visual tests check against. Each check in the suite comes from a rule here, and
 the rules come first:
 
 - **A failing check means the frontend breaks the spec.** The fix goes in the frontend, or the
-  failure goes into the known-issues ledger until it's fixed (`docs/test-infrastructure-plan.md`,
+  failure goes into the known-issues ledger until it's fixed (`docs/archive/test-infrastructure-plan.md`,
   "Known-issues ledger").
 - **A check is changed only when it's wrong:** it flags a screen that meets this spec. The reason
   goes in the plan's phase notes.
@@ -100,7 +102,8 @@ context, resized in place.
 - `apple-mobile-web-app-capable` with a `black-translucent` status bar makes a Home Screen bookmark
   open as a full-screen app.
 
-Nothing in the app reads `env(safe-area-inset-*)`, so nothing keeps content clear of those bars.
+`PlayerFrame.vue` pads every player page by `env(safe-area-inset-*)`, which keeps its content clear
+of those bars (F1, 2026-12-21).
 **Three modes,** because a test viewport has no system bars of its own:
 
 | Mode | What the phone does | Test devices | Viewport | Insets (top / bottom) |
@@ -173,10 +176,10 @@ the worst cases the name policy (below) allows:
 | 16 | `Tim` | — |
 
 **Encoding:**
-- Bots carry their name in the form today's join path stores it: the browser percent-encodes spaces
-  and non-ASCII characters in the WebSocket URL. So `Zoë 🎉` is stored as `Zo%C3%AB%20%F0%9F%8E%89`.
-- A replayed player types the plain name into the join form, as a person would.
-- So both the decoding and the "is this row me?" comparison are exercised.
+- Bots carry their plain name, the form a real join stores after decoding its URL (below).
+- A replayed player types the plain name into the join form, as a person would. Its join URL carries
+  the name percent-encoded (`Zoë 🎉` as `Zo%C3%AB%20%F0%9F%8E%89`), so the encoding, the backend's
+  decoding and the "is this row me?" comparison are all exercised.
 
 ### Name policy (owner decision, 2026-12-14)
 
@@ -190,10 +193,12 @@ The tests check this policy; the F phases implement it in the join form and the 
   - `/ \ ? # %`: they break or change the join URL. `%` also makes `decodeURI` throw;
   - control characters;
   - a name of only spaces.
-- **Unique within the party,** compared on the decoded name (today: an exact match).
+- **Unique within the party,** compared on the decoded name (an exact match; the host isn't a
+  player).
 - **Encoding:** the form sends `encodeURIComponent(name)`, and the backend decodes it once, then
-  validates. Whether names travel encoded or decoded inside messages is for the F phase to decide.
-  The tests only check what's displayed: **everyone sees exactly the name the player typed.**
+  validates. Names travel plain (UTF-8) in every message, and the frontend never decodes them (owner
+  decision, 2026-12-21). The tests only check what's displayed: **everyone sees exactly the name the
+  player typed.**
 - **Display:** a name is shown whole, or truncated with an ellipsis. It's never clipped mid-glyph,
   never pushes its row or box wider, and never wraps onto a line that isn't reserved for it.
 
@@ -267,15 +272,18 @@ A game that gets finished adds its row here, in the same session as its tests.
   - **auto-scroll** (the owner's preferred pattern for a long host list, 2026-12-14);
   - show the first N players plus a "+M more" element that carries `data-overflow-count="M"`.
 
-**The auto-scroll pattern** is one shared component, built in the F phases, that marks its container
-`data-auto-scroll`. It runs a cycle:
-1. hold on the first rows for about 3 s;
-2. scroll slowly to the bottom, at a speed a row can be read at;
-3. hold on the last rows for about 3 s;
+**The auto-scroll pattern** is one shared component, `AutoScrollList.vue`, that marks its scroll
+container `data-auto-scroll`. Its rows stay large, and it runs a cycle (owner, 2026-12-21: a
+results screen is up only 3 to 10 s):
+1. hold on the first rows for about 1 s;
+2. scroll to the bottom within about 3 s, never faster than a readable speed;
+3. hold on the last rows for about 1 s;
 4. jump back to the top and start again.
 
-The timings are defaults, tuned when it's built. A screen that's up for less than one cycle needs a
-list that fits, or a "+M more" element.
+When even the readable speed can't reach every row within one pass, the list shows the rows it can
+reach and a "+M more" element (`data-overflow-count="M"`) pinned under it. The speed limit is set so
+that the 16-player crowd always scrolls through everyone: "+M more" is for very big parties. A
+screen that stays up long (the lobby) may slow the cycle down.
 
 A host list in a scroll container that doesn't move by itself is a warning (S6), not a failure
 (owner, 2026-12-14). The leaderboard is exempt: its scroll is fine.
@@ -311,8 +319,8 @@ The suite runs one in-page audit at every checkpoint (§3) and every size of the
 | Id | Check | Passes when | Applies to |
 |---|---|---|---|
 | **H1** | Off-screen | No visible element extends more than 1 px past the viewport, unless it sits inside a scroll container whose own box is on-screen. Ignored: elements marked `data-decorative` or `aria-hidden="true"`, and canvas content (H2 handles the canvas box) | Everything |
-| **H2** | Silently clipped | No box with `overflow: hidden` or `clip` holds more content than it shows (scroll size > client size + 1 px). Allowed: single-line text with `text-overflow: ellipsis`, `line-clamp`, and a canvas letterboxed inside its container | Everything |
-| **H3** | Every player accounted for | Each player's name is one of these: (a) visible and whole (or ellipsized); (b) inside a `data-auto-scroll` container that brings it on screen at some moment before the screen changes (the test runs the fake clock through the screen's remaining time and samples the list); (c) inside a scroll container; (d) counted by a `data-overflow-count` element on screen. A canvas that draws names exposes `data-rendered-names` (a JSON list) and `data-hidden-count` | The screens in §3 |
+| **H2** | Silently clipped | No box with `overflow: hidden` or `clip` cuts visible content: a painted box or a text's line box past its edge. Allowed: single-line text with `text-overflow: ellipsis`, `line-clamp`, and a canvas letterboxed inside its container | Everything |
+| **H3** | Every player accounted for | Each player's name is one of these: (a) visible and whole (or ellipsized); (b) inside a `data-auto-scroll` container that brings it on screen at some moment before the screen changes (the test runs the fake clock through the screen's remaining time and samples the list), or, for a canvas, a `data-auto-scroll` container whose `data-rendered-names` lists it at some sample (owner, 2026-12-21: business_bailout's result graph pans, then zooms out); (c) inside a scroll container that is the box hiding it, is whole on screen, and can scroll along the axis it cuts; (d) counted by a `data-overflow-count` element on screen. A canvas that draws names exposes `data-rendered-names` (a JSON list) and `data-hidden-count` | The screens in §3 |
 | **H4** | Controls reachable | Every enabled button, input and `[role=button]` lies inside the viewport, and `elementFromPoint` at its centre returns it or a child of it | Player views, portrait |
 | **H5** | No page errors | No uncaught exception and no `console.error` from load to the end of the replay | Every replay and page |
 | **H6** | Rotate overlay | The element marked `data-rotate-overlay` is visible and covers at least 95 % of the viewport | Player, landscape |
@@ -343,7 +351,7 @@ the DOM can't show.
 | `data-view="<camelName>/<Host\|Player>"` | `GameManager.vue`'s mounted view, so the driver can wait for a mount | T2 |
 | `data-overflow-count="M"` | Any "+M more" element | F, with the element |
 | `data-auto-scroll` | The container of the shared auto-scroll component | F, with the component |
-| `data-rendered-names='["…"]'` and `data-hidden-count="M"` | The canvas container of every canvas that draws names on a §3 screen | F, per game. Until then, H3 fails there with "no hook" |
+| `data-rendered-names='["…"]'` and `data-hidden-count="M"` | The canvas container of every canvas that draws names on a §3 screen (`useRenderedNames`); an animated canvas that brings names on screen over time also carries `data-auto-scroll`, and its list is sampled (H3(b)) | F, per game. Until then, H3 fails there with "no hook" |
 | `data-decorative` | Purely decorative elements allowed off-screen (animated backgrounds, confetti) | Only when a triage finds one |
 | `data-rotate-overlay` | The rotate overlay | F, with the overlay |
 
@@ -407,12 +415,5 @@ into the report and to the owner.
 | Player, largest frame | 1 432 B | launch_party_crowd's result list |
 | Player, peak | 6 560 B/s | right_on_time_crowd |
 | Slowest tick | 0.77 ms of a 50 ms interval | shell_shuffle_crowd |
-
-**Known exception: teambased_pong goes over the player peak, at 25 920 B/s with 16 players.**
-- During its 5 s team prep, both team rosters go to every client every 33 ms. The whole party
-  receives 441 KB/s.
-- **The fix:** send the rosters when they change. The frontend's prep view has to be checked with
-  it, so it's left for later.
-- Until then, the test lists teambased_pong as an exception.
 
 **Not budgeted:** the party's total (the server's egress per party) is reported, not budgeted.

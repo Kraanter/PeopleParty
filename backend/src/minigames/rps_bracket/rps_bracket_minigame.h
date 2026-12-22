@@ -6,7 +6,6 @@
 #define PEOPLEPARTY_BACKEND_RPS_BRACKET_MINIGAME_H
 
 #include "../minigame.h"
-#include <stack>
 
 enum RPS_Choice {
     NONE = 0,
@@ -28,7 +27,8 @@ struct RPS_Match {
 class RPSBracket_MiniGame : public MiniGame {
 public:
     RPSBracket_MiniGame(Game *game);
-    // Pops the bracket stack: Game calls it once, nothing else may
+    // By the round each player went out in: knocked out later is better, and the losers of one
+    // round share a placement
     std::vector<std::pair<Client *, int>> getMinigameResult() override;
     std::string get_display_name() override { return "Rock Paper Scissors Bracket"; }
     std::string get_camel_case_name() override { return "rpsBracket"; }
@@ -56,7 +56,12 @@ private:
     std::vector<Client*> players;
     const int match_time = 12 SECONDS;
     std::vector<RPS_Match> matches;
-    std::stack<Client*> minigame_result;
+    // Each decided player and the depth of the match they went out in: matches is heap-ordered
+    // (the final at 0, the children of i at 2i+1 and 2i+2), so depth floor(log2(i + 1)), 0 for the
+    // final. The champion gets -1. A later round can finish before an earlier one (each match has
+    // its own timer, and a tie replays), so the order they're recorded in means nothing.
+    std::vector<std::pair<Client*, int>> knockouts;
+    void knock_out(const RPS_Match* match, Client* loser);
 };
 
 #endif //PEOPLEPARTY_BACKEND_RPS_BRACKET_MINIGAME_H

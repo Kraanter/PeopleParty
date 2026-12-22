@@ -126,7 +126,7 @@ defineExpose({
 </script>
 <template>
   <template v-if="viewState === ViewState.Introduction">
-    <div>
+    <div class="h-full">
       <Introduction :data="intro" logoSVG="/assets/games/businessBailout/businessBailoutLogo.svg" />
     </div>
   </template>
@@ -139,13 +139,13 @@ defineExpose({
       </div>
       <div class="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col p-4">
         <div class="flex items-start justify-between gap-4">
-          <span class="text text-[2vw] text-white"
+          <span class="text text-3xl text-white"
             >Sell when the price is the highest!<br />
-            But whatch out for the big crash.</span
+            But watch out for the big crash.</span
           >
           <span
             v-if="speedMultiplier > 1"
-            class="whitespace-nowrap rounded-xl bg-black/60 px-3 py-1 text-[2vw] font-extrabold text-yellow-400"
+            class="whitespace-nowrap rounded-xl bg-black/60 px-3 py-1 text-3xl font-extrabold text-yellow-400"
           >
             ⏩ x{{ speedMultiplier }} speed
           </span>

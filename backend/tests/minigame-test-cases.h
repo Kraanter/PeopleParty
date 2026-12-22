@@ -25,7 +25,7 @@ struct MiniGameTestCase {
 inline const std::vector<MiniGameTestCase>& minigame_test_cases() {
     static const std::vector<MiniGameTestCase> cases = {
         {.key = "business_bailout", .hidden_while_playing = true},  // the crash point stays hidden
-        {.key = "crazy_counting"},
+        {.key = "crazy_counting", .screens = PLAYED_WITH_LINGER},
         {.key = "highway_hustle", .screens = PLAYED_WITH_LINGER, .players_stress = 0},  // at most 12 players
         {.key = "launch_party"},
         {.key = "marble_mania", .screens = PLAYED_WITH_LINGER},

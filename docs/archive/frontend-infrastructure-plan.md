@@ -1,5 +1,7 @@
 # People Party Frontend — Infrastructure Optimization Plan
 
+> **Completed** (archived 2026-12-21). Kept for reference. What was left, row D's deferred dependency upgrades and row E's resume snapshot, moved to the frontend fix plan's "Open, not planned" list, now `docs/backlog.md`; the manual checks were settled.
+
 *Created: 2026-08-21 — from a dedicated frontend-optimization planning session (backend is
 already optimized for efficiency; this plan does the same audit for the Vue 3 frontend).*
 

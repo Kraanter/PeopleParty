@@ -34,7 +34,7 @@ inline constexpr int MAX_CATCHUP_STEPS = 3;
 
 // Runs one party's states: PartyPrep → MiniGame → Leaderboard → … It owns the current state, ticks
 // it at its fixed tick_interval, and switches to the next one only at a safe point, never on the
-// finished state's own call stack. See docs/backend-infrastructure-plan.md, Phase 2a.
+// finished state's own call stack. See docs/archive/backend-infrastructure-plan.md, Phase 2a.
 class Game
 {
 public:
@@ -60,8 +60,7 @@ public:
     // receives (the headless runner's fixtures and playability stats).
     void attach_scenario(const Scenario& scenario, bool record = false);
     ScenarioDirector* scenario() const { return director; }
-    // The last minigame's placements (client id, placement), as Game recorded them. Kept for the
-    // tests: getMinigameResult() can be called only once (RPSBracket pops its bracket).
+    // The last minigame's placements (client id, placement), as Game recorded them, for the tests
     const std::vector<std::pair<int, int>>& last_result() const { return last_result_; }
 
     int getPartyId();

@@ -11,7 +11,7 @@
 
 // All game logic runs on the uWS event-loop thread: socket callbacks, and every timer through
 // this one uSockets timer. Nothing else may touch parties, clients or game states, so never spawn
-// a thread. See docs/backend-infrastructure-plan.md, Phase 1.
+// a thread. See docs/archive/backend-infrastructure-plan.md, Phase 1.
 
 using LoopTimerId = std::uint64_t;  // 0 = none
 

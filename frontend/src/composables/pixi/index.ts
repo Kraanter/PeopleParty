@@ -8,3 +8,5 @@ export { useSnapshotBuffer } from './useSnapshotBuffer'
 export type { SnapshotBufferOptions, SnapshotBufferHandle } from './useSnapshotBuffer'
 
 export { loadTexture } from './loadTexture'
+
+export { fitText } from './fitText'

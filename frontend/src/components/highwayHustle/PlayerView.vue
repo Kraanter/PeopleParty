@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, defineProps, computed } from 'vue'
+import { ref, computed } from 'vue'
 import TimeComponent from '../TimeComponent.vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import {
@@ -25,6 +25,11 @@ const props = defineProps<{
   width: number
   height: number
 }>()
+
+// The joystick fits the column: at most 200 px, 60 % of its width and 30 % of its height
+const joystickSize = computed(() =>
+  Math.max(80, Math.floor(Math.min(200, props.width * 0.6, props.height * 0.3)))
+)
 
 enum ViewState {
   None,
@@ -106,41 +111,38 @@ defineExpose({
 } satisfies MinigameView)
 </script>
 <template>
-  <template v-if="viewState == ViewState.Introduction">
-    <div class="flex flex-col m-2 text-center gap-4 h-full justify-center items-center">
-      <div class="w-full flex justify-center px-8">
-        <div>
-          <TimeComponent :timeLeft="intro.time_left" />
-        </div>
-      </div>
-      <div>
-        <div class="w-full h-full mt-16">
-          <p class="text-4xl text-white">{{ intro.description }}</p>
-        </div>
+  <div
+    v-if="viewState == ViewState.Introduction"
+    class="flex flex-col p-2 text-center gap-4 h-full min-h-0 justify-center items-center"
+  >
+    <div class="shrink-0">
+      <TimeComponent :timeLeft="intro.time_left" />
+    </div>
+    <p class="text-4xl text-white">{{ intro.description }}</p>
+  </div>
+  <!-- The car and score on top, the joystick in the rest of the column, sized to it -->
+  <div
+    v-else-if="viewState == ViewState.MiniGame"
+    class="flex flex-col h-full min-h-0 w-full items-center gap-2 p-2"
+  >
+    <div class="shrink-0 text-3xl">your car:</div>
+    <img
+      class="max-h-[15%] min-h-0 w-auto object-contain"
+      :src="getPlayerSprite(payloadData.carType)"
+      :width="getPlayerSpriteDimensions(payloadData.carType).width * 3"
+      :height="getPlayerSpriteDimensions(payloadData.carType).height * 3"
+    />
+    <div class="shrink-0 my-4 flex flex-col items-center">
+      <div class="text-2xl">Your score:</div>
+      <div class="text-white text-6xl mt-2 bg-gray-600 p-2 rounded-2xl">
+        {{ Math.max(0, payloadData.score) }}
       </div>
     </div>
-  </template>
-  <template v-else-if="viewState == ViewState.MiniGame">
-    <div class="flex flex-col h-full w-full justify-center items-center">
-      <div class="flex flex-col justify-center items-center">
-        <div class="text text-3xl mb-2">your car:</div>
-        <img
-          :src="getPlayerSprite(payloadData.carType)"
-          :width="getPlayerSpriteDimensions(payloadData.carType).width * 3"
-          :height="getPlayerSpriteDimensions(payloadData.carType).height * 3"
-        />
-      </div>
-      <div class="mt-12 mb-12 flex flex-col justify-center items-center">
-        <div class="text text-2xl">Your score:</div>
-        <div class="text text-white text-6xl mt-2 bg-gray-600 p-2 rounded-2xl">
-          {{ Math.max(0, payloadData.score) }}
-        </div>
-      </div>
+    <div class="flex-1 min-h-0 flex items-center justify-center p-4">
       <JoystickComponent
         :disabled="payloadData.isDead"
         class="no-project-style"
-        style="margin: 50px"
-        :size="200"
+        :size="joystickSize"
         base-color="lightgray"
         stick-color="black"
         :throttle="100"
@@ -149,35 +151,25 @@ defineExpose({
         @stop="sendPlayerEvent('highwayHustle', 'stop')"
       />
     </div>
-  </template>
-  <template v-else-if="viewState == ViewState.Results">
-    <div
-      v-if="personalResult"
-      class="flex flex-col gap-4 w-full h-full justify-center items-center"
-    >
-      <div class="flex flex-col justify-center items-center">
-        <div class="flex flex-col justify-center items-center">
-          <div class="p-6">
-            <img
-              :src="getPlayerSprite(payloadData.carType)"
-              :width="getPlayerSpriteDimensions(payloadData.carType).width * 3"
-              :height="getPlayerSpriteDimensions(payloadData.carType).height * 3"
-            />
-          </div>
-          <div class="text text-3xl mb-2">you got:</div>
-          <div class="text text-6xl m-4">
-            {{ formatOrdinals(personalResult.placement) }}
-          </div>
-        </div>
-        <div class="mt-12 mb-12 flex flex-col justify-center items-center">
-          <div class="text text-2xl">Your score:</div>
-          <div class="text text-white text-6xl mt-4 bg-gray-600 p-2 rounded-2xl">
-            {{ Math.round(personalResult.score) }}
-          </div>
-        </div>
+  </div>
+  <div
+    v-else-if="viewState == ViewState.Results && personalResult"
+    class="flex flex-col gap-4 w-full h-full min-h-0 justify-center items-center p-2"
+  >
+    <img
+      class="max-h-[15%] min-h-0 w-auto object-contain"
+      :src="getPlayerSprite(payloadData.carType)"
+      :width="getPlayerSpriteDimensions(payloadData.carType).width * 3"
+      :height="getPlayerSpriteDimensions(payloadData.carType).height * 3"
+    />
+    <div class="text-3xl">you got:</div>
+    <div class="text-6xl">{{ formatOrdinals(personalResult.placement) }}</div>
+    <div class="my-4 flex flex-col items-center">
+      <div class="text-2xl">Your score:</div>
+      <div class="text-white text-6xl mt-4 bg-gray-600 p-2 rounded-2xl">
+        {{ Math.round(personalResult.score) }}
       </div>
     </div>
-  </template>
+  </div>
 </template>
-
 <style scoped></style>

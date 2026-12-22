@@ -5,7 +5,7 @@
 #include "../src/party.h"
 
 // Every message a state sends goes through finish_message, which stamps the state's public
-// time-left into Message.timer (docs/backend-infrastructure-plan.md, Phase 2a).
+// time-left into Message.timer (docs/archive/backend-infrastructure-plan.md, Phase 2a).
 
 namespace {
 

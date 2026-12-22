@@ -9,7 +9,7 @@ private:
 public:
     bool is_dead = false;
     int final_score = 0;
-    int car_type = 0; // ranges from 0-11 (12 car colors), also indicates starting position
+    int car_type = 0; // ranges from 0-11 (12 car colors)
 public:
     Moving_Entity() : Base_Entity() {};
     Moving_Entity(Vector2D pos, Vector2D vel) : Base_Entity(pos, vel) {};

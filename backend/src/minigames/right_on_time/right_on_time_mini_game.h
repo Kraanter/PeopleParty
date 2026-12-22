@@ -9,6 +9,7 @@ struct RightOnTime_Player : RoundPlayer {
     using RoundPlayer::RoundPlayer;
     std::array<int, 3> diffs{}; // per round: the stopped time minus the target (ms); the target if not stopped
     int total_diff = 0;         // the sum of |diff| over the rounds played
+    std::array<bool, 3> missed{}; // per round: not stopped in time (its diff is then the target)
 };
 
 struct RightOnTime_Target {

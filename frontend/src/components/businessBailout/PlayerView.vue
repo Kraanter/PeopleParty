@@ -88,41 +88,34 @@ function click() {
 defineExpose({ update } satisfies MinigameView)
 </script>
 <template>
-  <template v-if="viewState == ViewState.Introduction">
-    <div class="flex flex-col m-2 text-center gap-4 h-full justify-center items-center">
-      <div class="w-full flex justify-center px-8">
-        <div>
-          <TimeComponent :timeLeft="intro.time_left" />
-        </div>
-      </div>
-      <div>
-        <div class="w-full h-full mt-16">
-          <p class="text-4xl text-white">{{ intro.description }}</p>
-        </div>
+  <div
+    v-if="viewState == ViewState.Introduction"
+    class="flex flex-col p-2 text-center gap-4 h-full min-h-0 justify-center items-center"
+  >
+    <div class="shrink-0">
+      <TimeComponent :timeLeft="intro.time_left" />
+    </div>
+    <p class="text-4xl text-white">{{ intro.description }}</p>
+  </div>
+  <!-- The price on top, the Sell button as big as the rest of the column allows -->
+  <div
+    v-else-if="viewState === ViewState.MiniGame"
+    class="h-full min-h-0 w-full flex flex-col gap-4 p-2"
+  >
+    <div
+      class="shrink-0 h-32 p-4 bg-slate-100 rounded-2xl flex justify-center items-center [container-type:size]"
+    >
+      <MoneyCounter :value fill />
+    </div>
+    <div class="flex-1 min-h-0 w-full flex justify-center items-center [container-type:size]">
+      <div class="eject-button-hit-area" @click="click">
+        <button :disabled="locked" class="eject-button" tabindex="-1">
+          <span v-if="locked">Locked</span>
+          <span v-else>Sell</span>
+        </button>
       </div>
     </div>
-  </template>
-  <template v-else-if="viewState === ViewState.MiniGame">
-    <div class="grid grid-rows-3 grid-cols-1 h-full w-full p-2">
-      <div class="w-full h-full flex justify-center items-center">
-        <div
-          class="bg-slate-100 p-8 flex justify-center items-center rounded-2xl h-3/4 w-full my-8"
-        >
-          <MoneyCounter :value />
-        </div>
-      </div>
-      <div
-        class="flex justify-center mt-8 relative overflow-clip tems-center row-span-2 h-full w-full"
-      >
-        <div class="eject-button-hit-area" @click="click">
-          <button :disabled="locked" class="eject-button" tabindex="-1">
-            <span v-if="locked">Locked</span>
-            <span v-else>Sell</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  </template>
+  </div>
 </template>
 <style scoped>
 .eject-button-hit-area {
@@ -133,15 +126,15 @@ defineExpose({ update } satisfies MinigameView)
   background-color: red;
   color: white;
   border-radius: 50%;
+  /* Sized from its area (a size container): round and on screen on every phone and in the desktop
+     column */
+  width: min(90cqw, 90cqh);
   aspect-ratio: 1/1;
-  --size: min(80vmin, 80vmax);
-  max-width: var(--size);
-  max-height: var(--size);
   line-height: 1;
   display: flex;
   justify-content: center;
   align-items: center;
-  font-size: 8cap;
+  font-size: 14cqmin;
   box-shadow: 0rem 0.4em 0em 0.04em darkred;
   transition:
     box-shadow 0.3s,

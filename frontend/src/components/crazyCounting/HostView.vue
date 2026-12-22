@@ -1,6 +1,8 @@
 <script lang="ts" setup>
-import { NCard, NScrollbar } from 'naive-ui'
-import { ref, shallowRef } from 'vue'
+import { NCard } from 'naive-ui'
+import AutoScrollList from '@/components/shared/AutoScrollList.vue'
+import PlayerName from '@/components/shared/PlayerName.vue'
+import { computed, ref, shallowRef } from 'vue'
 import TimeComponent from '../TimeComponent.vue'
 import {
   GameStateType,
@@ -42,6 +44,8 @@ const intro = ref<IntroductionData>({
 const entities = shallowRef<CrazyCountingEntity[]>([])
 const timeLeft = ref<number>(0)
 const submittedPlayers = ref<string[]>([])
+// The newest lock on top
+const lockedNewestFirst = computed(() => submittedPlayers.value.slice().reverse())
 // results
 const results = ref<CrazyCountingResult>({
   correct_answer: 0,
@@ -81,57 +85,52 @@ defineExpose({
 } satisfies MinigameView)
 </script>
 <template>
-  <div v-if="viewState == ViewState.Introduction">
+  <div v-if="viewState == ViewState.Introduction" class="h-full">
     <Introduction :data="intro" logoSVG="/assets/games/crazyCounting/crazyCountingLogo.svg" />
   </div>
-  <div v-else-if="viewState == ViewState.MiniGame" class="flex justify-stretch w-full h-full">
-    <div class="mt-4 w-full h-full flex flex-col justify-center">
-      <div class="mx-auto mb-4">
+  <div v-else-if="viewState == ViewState.MiniGame" class="flex w-full h-full min-h-0">
+    <!-- By design (owner, 2026-12-18): only who has locked an answer is named -->
+    <div class="w-full h-full min-h-0 flex flex-col gap-4 py-4">
+      <div class="shrink-0 mx-auto">
         <TimeComponent :timeLeft />
       </div>
-      <p class="text-4xl w-full text-center text-white">Answers locked:</p>
-      <n-scrollbar class="mt-4">
-        <div
-          class="mx-auto mb-4 w-4/5"
-          v-for="(name, i) in submittedPlayers.slice().reverse()"
-          :key="i"
-        >
-          <n-card>
-            <p class="font-bold text-2xl w-full text-center overflow-ellipsis">
-              {{ name }}
-            </p>
+      <p class="shrink-0 text-4xl w-full text-center text-white">Answers locked:</p>
+      <AutoScrollList
+        class="flex-1 w-4/5 mx-auto text-2xl"
+        :items="lockedNewestFirst"
+        :item-key="(name) => name"
+        list-class="flex flex-col gap-2 py-2"
+      >
+        <template #item="{ item: name }">
+          <n-card size="small" content-class="min-w-0 !text-2xl">
+            <PlayerName :name="name" class="font-bold text-center" />
           </n-card>
-        </div>
-      </n-scrollbar>
+        </template>
+      </AutoScrollList>
     </div>
     <div class="relative w-full h-full">
       <CrazyCountingGameView :entities="entities" />
     </div>
   </div>
-  <div v-else-if="viewState == ViewState.Results">
-    <div class="flex flex-col gap-4 w-full h-full">
-      <div class="flex">
-        <p class="text-9xl w-full text-center m-auto text-primary">
-          {{ results.correct_answer }}
-        </p>
-      </div>
-      <p class="text-4xl w-full text-center text-white">Players guesses:</p>
-      <n-scrollbar class="-mb-4">
-        <div class="grid grid-cols-2 gap-4">
-          <div class="mx-auto mb-2 w-4/5" v-for="(player, i) in results.results" :key="i">
-            <n-card>
-              <div class="w-full inline-flex justify-between text-2xl">
-                <p class="inline-flex">
-                  <span class="font-bold ml-4 col-span-5">{{ player.name }}</span>
-                </p>
-                <p>
-                  <span class="font-bold">{{ player.guess }}</span>
-                </p>
-              </div>
-            </n-card>
+  <div v-else-if="viewState == ViewState.Results" class="h-full min-h-0 flex flex-col gap-4 py-4">
+    <p class="shrink-0 text-8xl w-full text-center text-primary">
+      {{ results.correct_answer }}
+    </p>
+    <p class="shrink-0 text-4xl w-full text-center text-white">Players guesses:</p>
+    <AutoScrollList
+      class="flex-1 w-11/12 mx-auto text-2xl"
+      :items="results.results"
+      :item-key="(player) => player.name"
+      list-class="grid grid-cols-2 gap-2 py-2"
+    >
+      <template #item="{ item: player }">
+        <n-card size="small">
+          <div class="w-full flex items-center gap-4 text-2xl px-2 min-w-0">
+            <PlayerName :name="player.name" class="flex-1 font-bold" />
+            <span class="shrink-0 font-bold">{{ player.guess }}</span>
           </div>
-        </div>
-      </n-scrollbar>
-    </div>
+        </n-card>
+      </template>
+    </AutoScrollList>
   </div>
 </template>

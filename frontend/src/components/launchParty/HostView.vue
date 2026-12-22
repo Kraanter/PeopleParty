@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref, defineProps } from 'vue'
+import { computed, ref } from 'vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import Introduction from '@/components/introduction/Introduction.vue'
 import {
@@ -15,11 +15,13 @@ import {
   type LaunchPartyResults
 } from './LaunchPartyProcessor'
 import LightsComponent from './LightsComponent.vue'
-import { NScrollbar, NCard } from 'naive-ui'
+import { NCard } from 'naive-ui'
+import AutoScrollList from '@/components/shared/AutoScrollList.vue'
+import PlayerName from '@/components/shared/PlayerName.vue'
 import type { MinigameView } from '@/components/MinigameView'
 import { readPayload } from '@/util/readPayload'
 
-const props = defineProps<{
+defineProps<{
   width: number
   height: number
 }>()
@@ -56,9 +58,9 @@ const resultsData = ref<LaunchPartyResults>({
   results: []
 })
 
-// One column per round, then the total
+// The rank, the name, one column per round, then the total
 const finalColumns = computed(() => ({
-  gridTemplateColumns: `2fr repeat(${resultsData.value.max_rounds + 1}, minmax(0, 1fr))`
+  gridTemplateColumns: `4rem minmax(0, 2fr) repeat(${resultsData.value.max_rounds + 1}, minmax(0, 1fr))`
 }))
 
 const update = (data: MiniGamePayloadType) => {
@@ -97,103 +99,99 @@ defineExpose({
 } satisfies MinigameView)
 </script>
 <template>
-  <div class="h-full">
-    <div v-if="viewState == ViewState.Introduction">
+  <div class="h-full min-h-0">
+    <div v-if="viewState == ViewState.Introduction" class="h-full">
       <Introduction :data="intro" logoSVG="/assets/games/launchParty/launchPartyLogo.svg" />
     </div>
-    <div v-else-if="viewState == ViewState.MiniGame">
-      <div class="h-full w-full flex flex-col justiy-items text-center m-auto mt-16">
-        <div>
-          <p class="text-4xl w-full text-center text-white mt-4">
-            Press the button when all the lights hit green!
-          </p>
-        </div>
-        <div v-if="lightsData.lights != -1">
-          <div class="mt-4">
-            <LightsComponent :value="lightsData.lights" />
-          </div>
-        </div>
-        <div>
-          <p v-if="maxRounds > 0" class="text-4xl w-full text-center text-white mt-4">
-            Round {{ round }} of {{ maxRounds }}
-          </p>
-          <p class="text-4xl w-full text-center text-white mt-4">Get ready!</p>
-        </div>
+    <div
+      v-else-if="viewState == ViewState.MiniGame"
+      class="h-full min-h-0 flex flex-col items-center justify-center gap-8 text-center"
+    >
+      <p class="shrink-0 text-4xl text-white">Press the button when all the lights hit green!</p>
+      <LightsComponent
+        v-if="lightsData.lights != -1"
+        class="shrink-0 w-[60rem] max-w-full"
+        :value="lightsData.lights"
+      />
+      <div class="shrink-0 flex flex-col gap-4">
+        <p v-if="maxRounds > 0" class="text-4xl text-white">Round {{ round }} of {{ maxRounds }}</p>
+        <p class="text-4xl text-white">Get ready!</p>
       </div>
     </div>
-    <div v-else-if="viewState == ViewState.RoundResults">
-      <div class="flex flex-col gap-4 w-full h-full">
-        <p class="text-4xl w-full text-center text-white mt-4">
-          Round {{ resultsData.round }} results:
-        </p>
-        <n-scrollbar class="-mb-4">
-          <div class="grid gap-4">
-            <div class="mx-auto mb-2 w-4/5" v-for="(player, i) in resultsData.results" :key="i">
-              <n-card>
-                <div class="w-full inline-flex justify-between text-2xl px-1">
-                  <p class="inline-flex">
-                    <span class="w-16">{{ i + 1 }}.</span
-                    ><span class="font-bold col-span-5">{{ player.player }}</span>
-                  </p>
-                  <p>
-                    <span v-if="launchPartyTimeKind(player.reaction_time) == 'too_early'"
-                      >Too early</span
-                    >
-                    <span v-else-if="launchPartyTimeKind(player.reaction_time) == 'too_late'"
-                      >Too late</span
-                    >
-                    <span v-else
-                      >reaction time: <span class="font-bold">{{ player.reaction_time }}</span
-                      >ms</span
-                    >
-                  </p>
-                </div>
-              </n-card>
-            </div>
-          </div>
-        </n-scrollbar>
-      </div>
-    </div>
-    <div v-else-if="viewState == ViewState.Results">
-      <div class="flex flex-col gap-4 w-full h-full">
-        <p class="text-4xl w-full text-center text-white mt-4">Minigame results:</p>
-        <div class="mx-auto mb-2 w-4/5">
-          <n-card>
-            <div class="w-full grid text-2xl px-1" :style="finalColumns">
-              <p class="pl-16">Name</p>
-              <p v-for="r in resultsData.max_rounds" :key="r">Round {{ r }}</p>
-              <p class="font-bold">Total</p>
+    <div
+      v-else-if="viewState == ViewState.RoundResults"
+      class="h-full min-h-0 flex flex-col gap-4 py-4"
+    >
+      <p class="shrink-0 text-4xl w-full text-center text-white">
+        Round {{ resultsData.round }} results:
+      </p>
+      <AutoScrollList
+        class="flex-1 w-4/5 mx-auto text-2xl"
+        :items="resultsData.results"
+        :item-key="(player) => player.player"
+        list-class="flex flex-col gap-2 py-2"
+      >
+        <template #item="{ item: player, index }">
+          <n-card size="small">
+            <div class="w-full flex items-center gap-4 text-2xl px-1 min-w-0">
+              <span class="w-16 shrink-0 whitespace-nowrap">{{ index + 1 }}.</span>
+              <PlayerName :name="player.player" class="flex-1 font-bold" />
+              <span class="shrink-0 whitespace-nowrap">
+                <template v-if="launchPartyTimeKind(player.reaction_time) == 'too_early'"
+                  >Too early</template
+                >
+                <template v-else-if="launchPartyTimeKind(player.reaction_time) == 'too_late'"
+                  >Too late</template
+                >
+                <template v-else
+                  >reaction time: <span class="font-bold">{{ player.reaction_time }}</span
+                  >ms</template
+                >
+              </span>
             </div>
           </n-card>
+        </template>
+      </AutoScrollList>
+    </div>
+    <div v-else-if="viewState == ViewState.Results" class="h-full min-h-0 flex flex-col gap-4 py-4">
+      <p class="shrink-0 text-4xl w-full text-center text-white">Minigame results:</p>
+      <!-- The header and the rows share one column template, so their columns line up -->
+      <n-card size="small" class="shrink-0 w-4/5 mx-auto">
+        <div class="grid items-center gap-4 text-2xl px-1" :style="finalColumns">
+          <span></span>
+          <span>Name</span>
+          <span v-for="r in resultsData.max_rounds" :key="r" class="whitespace-nowrap"
+            >Round {{ r }}</span
+          >
+          <span class="font-bold">Total</span>
         </div>
-        <n-scrollbar class="-mb-4">
-          <div class="grid gap-4">
-            <div class="mx-auto mb-2 w-4/5" v-for="(player, i) in resultsData.results" :key="i">
-              <n-card>
-                <div class="w-full grid text-2xl px-1" :style="finalColumns">
-                  <p class="inline-flex">
-                    <span class="w-16">{{ i + 1 }}.</span
-                    ><span class="font-bold">{{ player.player }}</span>
-                  </p>
-                  <p v-for="r in resultsData.max_rounds" :key="r">
-                    <template v-if="r > player.round_times.length">-</template>
-                    <template
-                      v-else-if="launchPartyTimeKind(player.round_times[r - 1]) == 'too_early'"
-                      >Too early</template
-                    >
-                    <template
-                      v-else-if="launchPartyTimeKind(player.round_times[r - 1]) == 'too_late'"
-                      >Too late</template
-                    >
-                    <template v-else>{{ player.round_times[r - 1] }}ms</template>
-                  </p>
-                  <p class="font-bold">{{ player.reaction_time }}ms</p>
-                </div>
-              </n-card>
+      </n-card>
+      <AutoScrollList
+        class="flex-1 w-4/5 mx-auto text-2xl"
+        :items="resultsData.results"
+        :item-key="(player) => player.player"
+        list-class="flex flex-col gap-2 py-2"
+      >
+        <template #item="{ item: player, index }">
+          <n-card size="small">
+            <div class="grid items-center gap-4 text-2xl px-1" :style="finalColumns">
+              <span class="whitespace-nowrap">{{ index + 1 }}.</span>
+              <PlayerName :name="player.player" class="font-bold" />
+              <span v-for="r in resultsData.max_rounds" :key="r" class="whitespace-nowrap">
+                <template v-if="r > player.round_times.length">-</template>
+                <template v-else-if="launchPartyTimeKind(player.round_times[r - 1]) == 'too_early'"
+                  >Too early</template
+                >
+                <template v-else-if="launchPartyTimeKind(player.round_times[r - 1]) == 'too_late'"
+                  >Too late</template
+                >
+                <template v-else>{{ player.round_times[r - 1] }}ms</template>
+              </span>
+              <span class="font-bold whitespace-nowrap">{{ player.reaction_time }}ms</span>
             </div>
-          </div>
-        </n-scrollbar>
-      </div>
+          </n-card>
+        </template>
+      </AutoScrollList>
     </div>
   </div>
 </template>

@@ -6,6 +6,10 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import { isMobile } from '@/util/detectmobilebrowser'
+import { applyPalette, PALETTE } from '@/stores/colorStore'
+
+// The theme colours, before anything reads them (stores/colorStore.ts)
+applyPalette(PALETTE)
 
 // Keep the screen awake. The browser drops the lock whenever the page is hidden, so request it
 // again each time it becomes visible.
@@ -19,51 +23,30 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') requestWakeLock()
 })
 
-// Handle mobile orientation and viewport issues
-const handleOrientationAndViewport = () => {
-  // Force portrait orientation if supported
+// --vh is the visible viewport's height / 100, the fallback main.css uses where dvh isn't supported
+const setViewportHeight = () => {
+  document.documentElement.style.setProperty('--vh', `${window.innerHeight * 0.01}px`)
+}
+setViewportHeight()
+window.addEventListener('resize', () => {
+  // Small delay to ensure dimensions are updated
+  setTimeout(setViewportHeight, 100)
+})
+window.addEventListener('orientationchange', () => setTimeout(setViewportHeight, 300))
+
+// Ask a phone for portrait (a landscape phone gets the rotate overlay, components/shared/RotateOverlay.vue)
+if (isMobile()) {
   try {
     // @ts-ignore - orientation.lock is not in all TypeScript definitions but is supported
     if (screen?.orientation?.lock) {
       // @ts-ignore
       screen.orientation.lock('portrait').catch(() => {
-        // Fallback: orientation lock not supported or failed
-        console.log('Orientation lock not supported')
+        // Not supported outside fullscreen on most browsers
       })
     }
-  } catch (error) {
-    console.log('Orientation lock not available')
+  } catch {
+    // orientation lock not available
   }
-
-  // Handle viewport height issues on mobile (especially iOS)
-  const setViewportHeight = () => {
-    const vh = window.innerHeight * 0.01
-    document.documentElement.style.setProperty('--vh', `${vh}px`)
-  }
-
-  // Set viewport height initially
-  setViewportHeight()
-
-  // Update on resize/orientation change
-  window.addEventListener('resize', () => {
-    // Small delay to ensure dimensions are updated
-    setTimeout(setViewportHeight, 100)
-  })
-
-  window.addEventListener('orientationchange', () => {
-    // Longer delay for orientation changes
-    setTimeout(() => {
-      setViewportHeight()
-      // Force a layout recalculation
-      document.body.style.height = '100vh'
-      document.body.style.height = 'calc(var(--vh, 1vh) * 100)'
-    }, 300)
-  })
-}
-
-// Initialize orientation and viewport handling (only on mobile devices)
-if (isMobile()) {
-  handleOrientationAndViewport()
 }
 
 const app = createApp(App)

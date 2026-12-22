@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, toRefs, defineProps } from 'vue'
+import { computed, ref } from 'vue'
 import TimeComponent from '../TimeComponent.vue'
 import { type IntroductionData } from '@/components/introduction/Introduction.vue'
 import {
@@ -21,10 +21,13 @@ import {
   type RoundResult
 } from './GridProcessor'
 import { NCard } from 'naive-ui'
+import AutoScrollList from '@/components/shared/AutoScrollList.vue'
+import MoreCount from '@/components/shared/MoreCount.vue'
+import PlayerName from '@/components/shared/PlayerName.vue'
 import type { MinigameView } from '@/components/MinigameView'
 import { readPayload } from '@/util/readPayload'
 
-const props = defineProps<{
+defineProps<{
   width: number
   height: number
 }>()
@@ -63,6 +66,17 @@ const intro = ref<IntroductionData>({
   description: '',
   time_left: 0
 })
+
+// The players still choosing during the guess (the list shows only those who picked)
+const stillChoosing = computed(() =>
+  Math.max(0, grid.value.active_players - grid.value.submittedNames.length)
+)
+// The round result lists every player who was in the round: the backend puts those who picked
+// nothing in wrong_names
+const resultRows = computed(() => [
+  ...roundResult.value.correctNames.map((name) => ({ name, correct: true })),
+  ...roundResult.value.wrongNames.map((name) => ({ name, correct: false }))
+])
 
 // minigame result
 const miniGameResult = ref<MiniGameResult>({
@@ -115,61 +129,78 @@ defineExpose({
 } satisfies MinigameView)
 </script>
 <template>
-  <div class="h-full">
-    <div v-if="viewState == ViewState.Introduction">
+  <div class="h-full min-h-0">
+    <div v-if="viewState == ViewState.Introduction" class="h-full">
       <Introduction :data="intro" logoSVG="/assets/games/memoryMixer/memoryMixerLogo.svg" />
     </div>
     <div
       v-else-if="viewState == ViewState.MiniGame || viewState == ViewState.RoundResults"
-      class="h-full grid grid-cols-5"
+      class="h-full min-h-0 grid grid-cols-5"
     >
-      <div class="mt-4 ml-4 h-full col-span-2 col-start-1 flex flex-col">
-        <div class="mx-auto mb-4">
-          <div>
-            <TimeComponent :time-left="grid.timeLeft" />
-          </div>
+      <div class="col-span-2 h-full min-h-0 flex flex-col gap-4 p-4">
+        <div class="shrink-0 mx-auto">
+          <TimeComponent :time-left="grid.timeLeft" />
         </div>
-        <div class="text-center justify-center flex w-full mb-4 mt-4">
-          <p class="text-4xl ml-4 mr-6 mt-2 text-white">Round {{ grid.round }}</p>
-          <p class="text-4xl mr-4 ml-6 text-white">
-            <span class="text-primary text-5xl" style="text-shadow: black 0px 0px">{{
-              grid.active_players
-            }}</span>
+        <div class="shrink-0 flex justify-center items-baseline gap-12 text-4xl text-white">
+          <p class="whitespace-nowrap">Round {{ grid.round }}</p>
+          <p class="whitespace-nowrap">
+            <span class="text-primary text-5xl">{{ grid.active_players }}</span>
             Players left
           </p>
         </div>
-        <div v-if="grid.phase == 0" class="mt-8">
-          <p class="text-4xl w-full text-center text-white">Memorise the icons!</p>
-          <p class="text-2xl w-full text-center text-primary">
-            When the time is up,<br />select the shown icon.
-          </p>
-        </div>
-        <div v-else>
-          <p class="text-4xl w-full text-center mt-8 text-white">Answers locked:</p>
-          <n-scrollbar>
-            <div
-              class="mx-auto mt-4 mb-4 w-4/5"
-              v-for="(name, i) in grid.submittedNames.slice().reverse()"
-              :key="i"
-            >
+        <!-- The round result: every player still in it, who chose right (green) or not (red) -->
+        <template v-if="viewState == ViewState.RoundResults">
+          <p class="shrink-0 text-4xl text-center text-white">Who found it:</p>
+          <AutoScrollList
+            class="flex-1 w-4/5 mx-auto text-2xl"
+            :items="resultRows"
+            :item-key="(row) => row.name"
+            list-class="flex flex-col gap-2 p-2"
+          >
+            <template #item="{ item: row }">
               <n-card
+                size="small"
                 :class="[
-                  viewState == ViewState.RoundResults
-                    ? roundResult.correctNames.includes(name)
-                      ? ['outline', '-outline-offset-8', 'outline-8', 'outline-green-500']
-                      : ['outline', '-outline-offset-8', 'outline-8', 'outline-red-500']
-                    : ''
+                  'outline',
+                  '-outline-offset-[0.5rem]',
+                  'outline-[0.5rem]',
+                  row.correct ? 'outline-green-500' : 'outline-red-500'
                 ]"
+                content-class="flex items-center justify-center gap-2 min-w-0 !text-2xl"
               >
-                <p class="font-bold text-2xl w-full text-center overflow-ellipsis">
-                  {{ name }}
-                </p>
+                <span class="shrink-0" :class="row.correct ? 'text-green-600' : 'text-red-600'">{{
+                  row.correct ? '✓' : '✗'
+                }}</span>
+                <PlayerName :name="row.name" class="font-bold" />
               </n-card>
-            </div>
-          </n-scrollbar>
+            </template>
+          </AutoScrollList>
+        </template>
+        <div v-else-if="grid.phase == 0" class="shrink-0 mt-4 text-center">
+          <p class="text-4xl text-white">Memorise the icons!</p>
+          <p class="text-2xl text-primary">When the time is up,<br />select the shown icon.</p>
         </div>
+        <!-- The guess: who has locked an answer, and how many are still choosing -->
+        <template v-else>
+          <p class="shrink-0 text-4xl text-center text-white">Answers locked:</p>
+          <AutoScrollList
+            class="flex-1 w-4/5 mx-auto text-2xl"
+            :items="grid.submittedNames"
+            :item-key="(name) => name"
+            list-class="flex flex-col gap-2 p-2"
+          >
+            <template #item="{ item: name }">
+              <n-card size="small" content-class="min-w-0 !text-2xl">
+                <PlayerName :name="name" class="font-bold text-center" />
+              </n-card>
+            </template>
+          </AutoScrollList>
+          <MoreCount :count="stillChoosing" class="shrink-0 text-3xl text-center text-white">
+            +{{ stillChoosing }} {{ grid.phase == 1 ? 'still choosing' : 'without an answer' }}
+          </MoreCount>
+        </template>
       </div>
-      <div class="relative h-full col-span-3 col-start-3 justify-center items-center m-auto">
+      <div class="col-span-3 h-full min-h-0 p-4">
         <GridView
           :grid="grid"
           :player-submitted="{ playerSubmitted: false, x: -1, y: -1 }"
@@ -179,27 +210,26 @@ defineExpose({
         </GridView>
       </div>
     </div>
-    <div v-else-if="viewState == ViewState.Results">
-      <div class="flex flex-col gap-4 w-full h-full">
-        <p class="text-4xl w-full text-center text-white mt-4">Final Ranking:</p>
-        <n-scrollbar class="-mb-4">
-          <div class="grid gap-4">
-            <div class="mx-auto mb-2 w-4/5" v-for="(player, i) in miniGameResult.results" :key="i">
-              <n-card>
-                <div class="w-full inline-flex justify-between text-2xl px-1">
-                  <p class="inline-flex">
-                    <span class="w-16">{{ player.placement }}.</span
-                    ><span class="font-bold col-span-5">{{ player.name }}</span>
-                  </p>
-                  <p>
-                    Rounds: <span class="font-bold">{{ player.rounds_won }}</span>
-                  </p>
-                </div>
-              </n-card>
+    <div v-else-if="viewState == ViewState.Results" class="h-full min-h-0 flex flex-col gap-4 py-4">
+      <p class="shrink-0 text-4xl w-full text-center text-white">Final Ranking:</p>
+      <AutoScrollList
+        class="flex-1 w-4/5 mx-auto text-2xl"
+        :items="miniGameResult.results"
+        :item-key="(player) => player.name"
+        list-class="flex flex-col gap-2 py-2"
+      >
+        <template #item="{ item: player }">
+          <n-card size="small">
+            <div class="w-full flex items-center gap-4 text-2xl px-1 min-w-0">
+              <span class="w-16 shrink-0 whitespace-nowrap">{{ player.placement }}.</span>
+              <PlayerName :name="player.name" class="flex-1 font-bold" />
+              <span class="shrink-0 whitespace-nowrap">
+                Rounds: <span class="font-bold">{{ player.rounds_won }}</span>
+              </span>
             </div>
-          </div>
-        </n-scrollbar>
-      </div>
+          </n-card>
+        </template>
+      </AutoScrollList>
     </div>
   </div>
 </template>

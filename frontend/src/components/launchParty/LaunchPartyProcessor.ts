@@ -46,7 +46,7 @@ export function parseLaunchPartyResults(data: MiniGamePayloadType): LaunchPartyR
     }
 
     results.push({
-      player: decodeURI(result.name() || ''),
+      player: result.name() || '',
       reaction_time: Number(result.reactionTime()),
       round_times
     })

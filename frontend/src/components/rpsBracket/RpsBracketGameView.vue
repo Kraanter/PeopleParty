@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { Graphics } from 'pixi.js'
 import { useGameCanvas } from '@/composables/pixi'
 import type { RpsBracketMatch } from './RpsBracketModels'
+import PlayerName from '@/components/shared/PlayerName.vue'
 
 const props = defineProps<{ matches: RpsBracketMatch[] }>()
 
@@ -62,6 +63,17 @@ function getRoundNumber(col: number) {
 function getRowsInRound(round: number) {
   if (bracketCols.value === 3) return 1
   return Math.ceil(bracketRows.value / Math.pow(2, round))
+}
+
+// The match drawn in a slot of the bracket grid
+function slotMatch(col: number, row: number): RpsBracketMatch | undefined {
+  return props.matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]
+}
+
+// A name's colour: the winner, the loser, or still playing
+function sideClass(name: string | undefined, winner: string | undefined) {
+  if (!winner) return 'text-primary'
+  return name === winner ? 'text-secondary' : 'text-gray-500'
 }
 
 function hasPreviousMatch(round: number, row: number, rightSide: boolean = false): boolean {
@@ -164,29 +176,33 @@ watch(
   <div ref="containerRef" class="relative w-full h-full overflow-hidden">
     <div
       v-if="matches[0]?.winner?.name"
-      class="absolute text-8xl bg-black/75 z-20 w-full h-full text-center text-secondary"
+      class="absolute inset-0 z-20 flex items-center justify-center px-8 bg-black/75 text-8xl text-secondary"
     >
-      <span class="mt-auto">Winner: {{ matches[0].winner?.name }}</span>
+      <p class="flex gap-6 min-w-0 max-w-full whitespace-nowrap">
+        <span class="shrink-0">Winner:</span>
+        <PlayerName :name="matches[0].winner?.name ?? ''" />
+      </p>
     </div>
     <div
       class="absolute h-full w-full grid"
       :style="{
-        gridTemplateColumns: `repeat(${bracketCols}, 1fr)`,
+        gridTemplateColumns: `repeat(${bracketCols}, minmax(0, 1fr))`,
         padding: `${yMargin}px ${xMargin}px`
       }"
     >
       <div
         :key="col"
-        v-for="(i, col) in bracketCols"
-        class="text-center w-full h-full grid px-2"
+        v-for="(_, col) in bracketCols"
+        class="text-center w-full h-full min-w-0 grid px-2"
         :style="{
           gridTemplateRows: `repeat(${getRowsInRound(getRoundNumber(col))}, 1fr)`
         }"
       >
-        <span
-          :key="row * col"
-          v-for="(i, row) in bracketRows"
-          class="text-center text-nowrap overflow-hidden w-full h-full grid grid-rows-4"
+        <!-- One match: its two names, each cut with an ellipsis when it doesn't fit the slot -->
+        <div
+          :key="`${col}-${row}`"
+          v-for="(_, row) in bracketRows"
+          class="w-full h-full min-w-0 grid grid-rows-4"
           :class="{
             hidden: row + 1 > getRowsInRound(getRoundNumber(col))
           }"
@@ -194,52 +210,27 @@ watch(
             fontSize: `${Math.min(calcBracketHeight(getRowsInRound(getRoundNumber(col))) / 8, height / 50)}px`
           }"
         >
-          <p
+          <PlayerName
+            tag="p"
             class="font-bold"
-            :class="{
-              'text-secondary':
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.left?.name ==
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.winner?.name,
-              'text-gray-500':
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.left?.name !=
-                  matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.winner
-                    ?.name &&
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.winner?.name !==
-                  '',
-              'text-primary':
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.winner?.name ===
-                ''
-            }"
+            :class="sideClass(slotMatch(col, row)?.left?.name, slotMatch(col, row)?.winner?.name)"
+            :name="slotMatch(col, row)?.left?.name ?? ''"
             :style="{
               gridRowStart: isRightSide(col) ? 3 : 2,
               alignSelf: isRightSide(col) ? 'flex-start' : 'flex-end'
             }"
-          >
-            {{ matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.left?.name }}
-          </p>
-          <p
+          />
+          <PlayerName
+            tag="p"
             class="font-bold"
-            :class="{
-              'text-secondary':
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.right?.name ==
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.winner?.name,
-              'text-gray-500':
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.right?.name !=
-                  matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.winner
-                    ?.name &&
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.winner?.name,
-              'text-primary':
-                matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.winner?.name ===
-                ''
-            }"
+            :class="sideClass(slotMatch(col, row)?.right?.name, slotMatch(col, row)?.winner?.name)"
+            :name="slotMatch(col, row)?.right?.name ?? ''"
             :style="{
               gridRowStart: isRightSide(col) ? 2 : 3,
               alignSelf: isRightSide(col) ? 'flex-end' : 'flex-start'
             }"
-          >
-            {{ matches[getMatchIndex(getRoundNumber(col), row, isRightSide(col))]?.right?.name }}
-          </p>
-        </span>
+          />
+        </div>
       </div>
     </div>
   </div>

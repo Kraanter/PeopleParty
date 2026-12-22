@@ -14,6 +14,7 @@
 #include "test-party.h"
 #include "../src/dev/scenario_director.h"
 #include "../src/dev/scenarios/scenarios.h"
+#include "../src/util/player_name.h"
 #include "../src/util/random.h"
 
 // The headless scenario runner (Phase 2c): every scenario in src/dev/scenarios is played twice on
@@ -23,7 +24,7 @@
 //
 // Every run records the frames each client receives (FrameRecorder). PP_SCENARIO_RECORD=<dir>
 // writes the first run of each scenario to <dir>/<scenario>.json, the fixtures the frontend visual
-// suite replays (docs/test-infrastructure-plan.md, T1/T2). They come from the current build and are
+// suite replays (docs/archive/test-infrastructure-plan.md, T1/T2). They come from the current build and are
 // never committed: GameStateType values depend on the schema build order.
 
 namespace {
@@ -37,11 +38,6 @@ constexpr int HOST_LARGEST_FRAME = 8000;
 constexpr int HOST_PEAK_PER_SECOND = 48000;
 constexpr int PLAYER_LARGEST_FRAME = 2000;
 constexpr int PLAYER_PEAK_PER_SECOND = 8000;
-// Known to go over the player peak: each is an open bug in docs/known-bugs.md and an exception in the
-// spec §7
-const std::set<std::string> PLAYER_PEAK_EXCEPTIONS = {
-    "teambased_pong",  // its known-bugs entry: the team prep sends both rosters to every phone every 33 ms
-};
 
 struct ScenarioRun {
     bool reached_leaderboard = false;
@@ -191,7 +187,7 @@ TEST_CASE("Scenarios") {
                     CHECK(stats.peak_per_second <= HOST_PEAK_PER_SECOND);
                 } else {
                     CHECK(stats.largest_frame <= PLAYER_LARGEST_FRAME);
-                    if (PLAYER_PEAK_EXCEPTIONS.count(scenario.game) == 0) CHECK(stats.peak_per_second <= PLAYER_PEAK_PER_SECOND);
+                    CHECK(stats.peak_per_second <= PLAYER_PEAK_PER_SECOND);
                 }
             }
 #ifndef PP_SANITIZED
@@ -231,24 +227,15 @@ TEST_CASE("Every finished minigame has a basic and a crowd scenario, and every s
     }
 }
 
-// The crowd roster is stored the way a phone's join stores it: percent-encoded by the browser
-TEST_CASE("Crowd roster and name encoding") {
-    CHECK_EQ(browser_path_encode("Zoë 🎉"), "Zo%C3%AB%20%F0%9F%8E%89");  // the spec's example
-    CHECK_EQ(browser_path_encode("O'Brien"), "O'Brien");
-    CHECK_EQ(browser_path_encode("Maximilian Jr. 3"), "Maximilian%20Jr.%203");
-    CHECK_EQ(browser_path_encode("Ann"), "Ann");
-
-    // Within the name policy: 1–16 code points, unique, none of / \ ? # %
+// The crowd roster is within the name policy (1–16 code points, unique, none of / \ ? # %), so a
+// join stores each name as it is typed: the director creates the bots with these plain names
+TEST_CASE("Crowd roster and name policy") {
     const std::vector<std::string>& roster = crowd_roster();
     CHECK_EQ(roster.size(), 16);
     CHECK_EQ(std::set<std::string>(roster.begin(), roster.end()).size(), roster.size());
     for (const std::string& name : roster) {
         CAPTURE(name);
-        int code_points = 0;
-        for (unsigned char c : name) code_points += (c & 0xC0) != 0x80;
-        CHECK(code_points >= 1);
-        CHECK(code_points <= 16);
-        CHECK(name.find_first_of("/\\?#%") == std::string::npos);
+        CHECK_EQ(normalize_player_name(name), std::optional<std::string>(name));
     }
     CHECK_EQ(crowd_players(12).size(), 12);
     CHECK_EQ(crowd_players(12).front(), roster.front());

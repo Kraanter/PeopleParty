@@ -22,7 +22,7 @@ export function parseCrazyCountingHostPayload(data: MiniGamePayloadType): CrazyC
   for (let i = 0; i < payload.submittedLength(); i++) {
     const name = payload.submitted(i)
     if (name === null) continue
-    submitted.push(decodeURI(name))
+    submitted.push(name)
   }
 
   return {
@@ -42,7 +42,7 @@ export function parseCrazyCountingResultPayload(data: MiniGamePayloadType): Craz
       new FBCrazyCountingResultPair()
     )
     if (pair === null) continue
-    results.push({ name: decodeURI(pair.name() || ''), guess: pair.guess() })
+    results.push({ name: pair.name() || '', guess: pair.guess() })
   }
 
   return {
